@@ -1,13 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
-  MOSSLING_PALETTE,
-  MOSSLING_ROWS,
   PET_PALETTES,
   SPRITE_SIZE,
   characterPalette,
   characterRows,
   darken,
   petRows,
+  topLitPixels,
   type Facing,
   type Frame,
 } from "./spriteData";
@@ -101,9 +100,23 @@ describe("pet sprites", () => {
   });
 });
 
-describe("the creature sprite", () => {
-  it("is 16 x 16 pixels and only uses its own colors", () => {
-    expect(isSquare(MOSSLING_ROWS)).toBe(true);
-    expect(usesOnly(MOSSLING_ROWS, MOSSLING_PALETTE)).toBe(true);
+describe("light on top of the sprites", () => {
+  it("lights the first colored pixel under the top outline", () => {
+    // prettier-ignore
+    const rows = [
+      "..oo..",
+      ".obbo.",
+      ".obbo.",
+      "..oo..",
+    ];
+    const lit = topLitPixels(rows);
+    expect(lit[1]).toEqual([false, false, true, true, false, false]);
+    expect(lit[2]).toEqual([false, false, false, false, false, false]); // not deeper inside
+    expect(lit[0].every((p) => !p)).toBe(true); // never the outline itself
+  });
+
+  it("lights some pixels of a real character", () => {
+    const lit = topLitPixels(characterRows("traveler", "down", "stand"));
+    expect(lit.flat().some(Boolean)).toBe(true);
   });
 });

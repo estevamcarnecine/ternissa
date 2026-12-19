@@ -407,34 +407,18 @@ export function petRows(petId: string, facing: Facing): string[] {
   return [...empty, ...rows];
 }
 
-// ---------- The creature ----------
+// ---------- Light on top ----------
 
-// A round mossy blob with big eyes.
-// prettier-ignore
-export const MOSSLING_ROWS = [
-  "................",
-  "................",
-  "......gggg......",
-  "....ggGggGgg....",
-  "...gGggggggGg...",
-  "..oggggggggggo..",
-  "..ommmmmmmmmmo..",
-  ".ommmmmmmmmmmmo.",
-  ".ommwemmmmwemmo.",
-  ".ommeemmmmeemmo.",
-  ".ommmmmmmmmmmmo.",
-  ".ommmmmmmmmmmmo.",
-  "..ommmmmmmmmmo..",
-  "...ommmmmmmmo...",
-  "....oooooooo....",
-  "................",
-];
-
-export const MOSSLING_PALETTE: Palette = {
-  o: "#3a2a20",
-  m: "#8a6542",
-  g: "#86c24f",
-  G: "#5f9a35",
-  w: "#ffffff",
-  e: "#2b2333",
-};
+// Which pixels catch the light from above: the first colored pixel right
+// under the top outline (the light comes from the top-left of the world).
+// The game paints these a little brighter, for a soft rounded look.
+export function topLitPixels(rows: readonly string[], outline = "o"): boolean[][] {
+  return rows.map((row, y) =>
+    [...row].map((letter, x) => {
+      if (letter === "." || letter === outline || y === 0) return false;
+      const above = rows[y - 1][x];
+      const twoAbove = y >= 2 ? rows[y - 2][x] : ".";
+      return above === outline && twoAbove === ".";
+    }),
+  );
+}

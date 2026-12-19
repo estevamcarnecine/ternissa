@@ -5,7 +5,10 @@
 
 import type { Frame } from "./spriteData";
 
-export const SLIDE_MS = 180; // how long one tile of sliding takes
+// How long one tile of sliding takes. A little longer than one step while
+// holding a key (STEP_MS in input.ts), so the steps flow into each other
+// without a stop in between.
+export const SLIDE_MS = 260;
 
 export interface Motion {
   fromX: number;

@@ -2,7 +2,7 @@
 // translation. Ternissa is an English-learning game: every English term is
 // shown with the Portuguese right below it.
 //
-// Place names (Bank, Depot, ...) come from the server with the map.
+// Place names (Library, Garden, ...), NPC names and quests come from the server.
 
 export interface Term {
   en: string;
@@ -10,9 +10,10 @@ export interface Term {
 }
 
 export const TERMS = {
-  hitpoints: { en: "Hitpoints", pt: "Pontos de vida" },
+  sleepPoints: { en: "Sleep points", pt: "Pontos de sono" },
   connecting: { en: "Connecting…", pt: "Conectando…" },
   disconnected: { en: "Disconnected. Trying to reconnect…", pt: "Desconectado. Tentando reconectar…" },
+  otherTab: { en: "You opened the game in another tab.", pt: "Você abriu o jogo em outra aba." },
   outfit: { en: "Outfit", pt: "Roupa" },
   chooseOutfit: { en: "Choose your outfit", pt: "Escolha sua roupa" },
   colors: { en: "Colors", pt: "Cores" },
@@ -23,11 +24,17 @@ export const TERMS = {
   pet: { en: "Pet", pt: "Mascote" },
   noPet: { en: "None", pt: "Nenhum" },
   close: { en: "Close", pt: "Fechar" },
-  music: { en: "Music", pt: "Música" },
+  sound: { en: "Sound", pt: "Som" }, // the button that turns music and sounds on and off
+  quests: { en: "Quests", pt: "Missões" }, // the button and the title of the quest list
+  notStarted: { en: "Not started", pt: "Não iniciada" },
+  inProgress: { en: "In progress", pt: "Em andamento" },
+  questDone: { en: "Done", pt: "Concluída" },
   chatHint: {
-    en: "Enter: chat · Esc: back to the game",
-    pt: "Enter: conversar · Esc: voltar ao jogo",
+    en: "WASD or arrows: walk · Click: walk there · Enter: talk · Esc: back to the game · Right-click yourself: outfit",
+    pt: "WASD ou setas: andar · Clique: andar até lá · Enter: falar · Esc: voltar ao jogo · Clique direito em você: roupa",
   },
+  chatPlaceholder: { en: "Press Enter to talk", pt: "Aperte Enter para falar" }, // inside the empty typing field
+  sayHi: { en: "Say \"hi\" in the chat!", pt: "Diga \"hi\" no chat!" }, // shown above an NPC when you are close
 } satisfies Record<string, Term>;
 
 // Fill a page element with a term: English on one line, Portuguese right below.

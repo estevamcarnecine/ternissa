@@ -3,115 +3,158 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Ternissa</title>
+    <title>Ternissa University</title>
     <style>
+      /* A cozy look: dark wood around the game, cream paper for text boxes. */
+      :root {
+        --wood-dark: #2e2117;
+        --wood: #5a3d26;
+        --wood-light: #8a5d36;
+        --paper: #f7ecd4;
+        --paper-dark: #ead9b5;
+        --ink: #3b2a1c;
+        --gold: #ffd27a;
+        --pt-on-paper: #a35a12; /* Portuguese text on the cream boxes */
+      }
+      * {
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        height: 100%;
+      }
       body {
         margin: 0;
-        min-height: 100vh;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        background: #14161c;
-        color: #e8e8ee;
+        overflow: hidden;
+        /* Dark wood planks behind everything. */
+        background:
+          repeating-linear-gradient(0deg, rgba(0, 0, 0, 0.12) 0 2px, transparent 2px 34px),
+          linear-gradient(180deg, #33241a, #241811);
+        color: var(--paper);
         font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+        font-size: 16px;
       }
+      /* The map fills the window; a small bar with the typing field sits under it. */
       #app {
         display: flex;
         flex-direction: column;
         gap: 10px;
-        width: 816px; /* the camera shows 17 tiles x 48 pixels */
+        height: 100%;
+        padding: 12px;
       }
-      /* The map, with the outfit panel floating on top of it. */
+      /* The map in a wooden picture frame, with the panels floating on top of it. */
       #stage {
         position: relative;
+        flex: 1;
+        min-height: 0;
+        border: 8px solid #6b4628;
+        border-radius: 18px;
+        overflow: hidden;
+        box-shadow:
+          0 0 0 2px #3a2617,
+          inset 0 0 0 2px #a8743f,
+          0 12px 34px rgba(0, 0, 0, 0.5);
       }
       canvas {
         display: block;
         image-rendering: pixelated; /* keep pixel art sharp */
       }
       #game {
-        border-radius: 12px;
-        box-shadow: 0 8px 30px rgba(0, 0, 0, 0.4);
+        width: 100%;
+        height: 100%;
       }
       /* Every English text has its Portuguese translation right below it. */
       .en {
-        font-size: 14px;
+        font-size: 16px;
       }
       .pt {
-        font-size: 12px;
-        color: #ffd966;
-      }
-      /* Hitpoints on the left, the Music and Outfit buttons on the right. */
-      #toolbar {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
+        font-size: 14px;
+        color: var(--gold);
       }
       button {
         font: inherit;
         color: inherit;
         cursor: pointer;
       }
-      #buttons {
-        display: flex;
-        gap: 8px;
-      }
-      /* The music box sits in the bottom-right corner of the window while
-         the music is on. YouTube asks for at least 200 x 200 pixels. */
-      #music-player {
-        position: fixed;
-        right: 16px;
-        bottom: 16px;
-        width: 200px;
-        height: 200px;
-        border: 1px solid #343a4a;
-        border-radius: 12px;
-        background: #000;
-      }
-      /* A lit Music button means the music is on. */
-      #music-button[aria-pressed="true"] {
-        border-color: #ffd966;
-      }
+      /* Wooden buttons. */
       #music-button,
-      #outfit-button,
-      #outfit-close {
-        padding: 6px 16px;
-        background: #232733;
-        border: 1px solid #343a4a;
-        border-radius: 10px;
+      #quests-button,
+      #outfit-close,
+      #quests-close {
+        padding: 6px 18px;
+        background: linear-gradient(180deg, #7a5233, var(--wood));
+        border: 2px solid var(--wood-light);
+        border-radius: 12px;
+        box-shadow:
+          inset 0 2px 0 rgba(255, 230, 190, 0.25),
+          0 3px 0 #2a1c12;
         text-align: center;
+        color: var(--paper);
+        transition: transform 0.08s;
       }
       #music-button:hover,
-      #outfit-button:hover,
-      #outfit-close:hover {
-        background: #2c3140;
+      #quests-button:hover,
+      #outfit-close:hover,
+      #quests-close:hover {
+        background: linear-gradient(180deg, #9a6a42, var(--wood-light));
       }
-      #outfit-panel {
+      #music-button:active,
+      #quests-button:active,
+      #outfit-close:active,
+      #quests-close:active {
+        transform: translateY(2px);
+        box-shadow: inset 0 2px 0 rgba(255, 230, 190, 0.25), 0 1px 0 #2a1c12;
+      }
+      /* A lit Sound button means the music and sounds are on. */
+      #music-button[aria-pressed="true"] {
+        border-color: var(--gold);
+      }
+
+      /* ---------- The outfit and quest panels: a sheet of paper over the map ---------- */
+      #outfit-panel,
+      #quests-panel {
         position: absolute;
         inset: 0;
         display: flex;
-        flex-direction: column;
         align-items: center;
         justify-content: center;
-        gap: 18px;
-        background: rgba(14, 16, 22, 0.7);
-        border-radius: 12px;
-        text-align: center;
+        background: rgba(30, 20, 12, 0.55);
       }
-      #outfit-panel[hidden] {
+      #outfit-panel[hidden],
+      #quests-panel[hidden] {
         display: none;
       }
-      #outfit-title .en {
-        font-size: 18px;
-        font-weight: 600;
+      #outfit-sheet,
+      #quests-sheet {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 18px;
+        padding: 22px 28px;
+        background: var(--paper);
+        color: var(--ink);
+        border: 4px solid var(--wood-light);
+        border-radius: 16px;
+        box-shadow: 0 10px 30px rgba(0, 0, 0, 0.4);
+        text-align: center;
       }
-      #outfit-title .pt {
-        font-size: 14px;
+      #outfit-sheet .pt,
+      #quests-sheet .pt {
+        color: var(--pt-on-paper);
+      }
+      #outfit-title .en,
+      #quests-title .en {
+        font-size: 22px;
+        font-weight: 700;
+      }
+      #outfit-title .pt,
+      #quests-title .pt {
+        font-size: 16px;
       }
       /* Left: outfit and pet cards. Right: the color dots. */
       #outfit-columns {
         display: flex;
-        gap: 28px;
+        gap: 32px;
         text-align: left;
       }
       .column {
@@ -120,46 +163,48 @@
         gap: 8px;
       }
       .section-title .en {
-        font-weight: 600;
+        font-weight: 700;
       }
       .section-title .pt {
         margin-bottom: 2px;
       }
       .cards {
         display: flex;
-        gap: 8px;
+        gap: 10px;
       }
       .card {
         display: flex;
         flex-direction: column;
         align-items: center;
         gap: 4px;
-        width: 84px;
-        padding: 6px 4px 8px;
-        background: #232733;
-        border: 2px solid #343a4a;
+        width: 100px;
+        padding: 8px 4px 10px;
+        background: var(--paper-dark);
+        border: 3px solid transparent;
         border-radius: 12px;
+        color: var(--ink);
       }
       .card:hover {
-        border-color: #5a6278;
+        border-color: var(--wood-light);
       }
       .card.selected {
-        border-color: #ffd966;
+        border-color: #e0a63a;
+        background: #fff6df;
       }
       .card canvas {
-        width: 48px; /* the 16-pixel sprite, 3 times bigger */
-        height: 48px;
+        width: 64px; /* the 16-pixel sprite, 4 times bigger */
+        height: 64px;
       }
       .card .en {
-        font-size: 13px;
+        font-size: 15px;
       }
       .card .pt {
-        font-size: 11px;
+        font-size: 13px;
       }
       #color-rows {
         display: flex;
         flex-direction: column;
-        gap: 10px;
+        gap: 12px;
       }
       .color-row {
         display: flex;
@@ -167,54 +212,158 @@
         gap: 6px;
       }
       .part-name {
-        width: 62px;
+        width: 72px;
       }
       .part-name .en {
-        font-size: 13px;
+        font-size: 15px;
       }
       .part-name .pt {
-        font-size: 11px;
+        font-size: 13px;
       }
       .dot {
-        width: 22px;
-        height: 22px;
+        width: 26px;
+        height: 26px;
         padding: 0;
         border: 2px solid transparent;
         border-radius: 50%;
-        box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.18); /* so dark colors still show */
+        box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.25); /* so light colors still show */
       }
       .dot:hover {
         transform: scale(1.12);
       }
       .dot.selected {
         border-color: #ffffff;
-        outline: 2px solid #ffd966;
+        outline: 3px solid #e0a63a;
       }
-      #chat-log {
-        height: 90px;
-        overflow-y: auto;
-        padding: 6px 8px;
-        background: #1d2029;
-        border: 1px solid #2c3140;
-        border-radius: 8px;
+      #outfit-close,
+      #quests-close {
+        min-width: 120px;
+      }
+      #outfit-sheet #outfit-close .pt,
+      #quests-sheet #quests-close .pt {
+        color: var(--gold); /* gold reads well on the wooden button */
+      }
+      /* One card per quest: name and status on top, the next step below. */
+      #quests-rows {
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+        width: min(520px, 80vw);
+        text-align: left;
+      }
+      .quest {
+        padding: 10px 14px;
+        background: var(--paper-dark);
+        border: 3px solid transparent;
+        border-radius: 12px;
+      }
+      .quest.done {
+        border-color: #7fbf6a;
+        background: #eef6df;
+      }
+      .quest-top {
+        display: flex;
+        justify-content: space-between;
+        gap: 16px;
+      }
+      .quest-name .en {
+        font-weight: 700;
+      }
+      .quest-status {
+        text-align: right;
+      }
+      .quest-status .en {
         font-size: 14px;
-        line-height: 1.4;
-        overflow-wrap: anywhere; /* long words wrap instead of widening the box */
+        font-weight: 700;
+        color: #6b4a2b;
       }
+      .quest.done .quest-status .en {
+        color: #2f7a43;
+      }
+      .quest-status .pt,
+      .quest-step .pt {
+        font-size: 13px;
+      }
+      .quest-step {
+        margin-top: 6px;
+      }
+      .quest-step .en {
+        font-size: 15px;
+      }
+
+      /* ---------- Under the map: sleep points, the typing field, and the Quests and Sound buttons ---------- */
+      #bottom {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+      }
+      #toolbar {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+      }
+      /* Sleep points: the number, and a little moon-blue meter. */
+      #sleep {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+        min-width: 190px;
+      }
+      #sleep-text .en {
+        font-size: 15px;
+      }
+      #sleep-text .pt {
+        font-size: 13px;
+      }
+      #sleep-meter {
+        height: 8px;
+        background: rgba(0, 0, 0, 0.35);
+        border: 1px solid #5a3d26;
+        border-radius: 5px;
+        overflow: hidden;
+      }
+      #sleep-fill {
+        height: 100%;
+        width: 0;
+        background: linear-gradient(90deg, #7f95f0, #a9bcff);
+        transition: width 0.4s;
+      }
+      #sleep-fill.low {
+        background: linear-gradient(90deg, #a35ad6, #c77dff);
+      }
+      /* The typing field: a note on cream paper. */
       #chat-form {
         display: flex;
+        flex: 1;
       }
       #chat-input {
         flex: 1;
-        padding: 6px 8px;
-        background: #1d2029;
-        color: #e8e8ee;
-        border: 1px solid #2c3140;
-        border-radius: 8px;
-        font-size: 14px;
+        padding: 10px 14px;
+        background:
+          linear-gradient(180deg, rgba(255, 255, 255, 0.35), transparent 40%),
+          var(--paper);
+        color: var(--ink);
+        border: 3px solid var(--wood-light);
+        border-radius: 14px;
+        box-shadow: inset 0 2px 4px rgba(90, 60, 30, 0.25);
+        font-size: 16px;
+      }
+      #chat-input::placeholder {
+        color: #9c8466;
       }
       #chat-input:focus {
-        outline: 1px solid #ffd966;
+        outline: none;
+        border-color: #e0a63a;
+        box-shadow:
+          inset 0 2px 4px rgba(90, 60, 30, 0.25),
+          0 0 0 3px rgba(224, 166, 58, 0.35);
+      }
+      #chat-hint .en {
+        font-size: 14px;
+        color: #d9c7a6;
+      }
+      #chat-hint .pt {
+        font-size: 13px;
       }
     </style>
   </head>
@@ -223,39 +372,45 @@
       <div id="stage">
         <canvas id="game"></canvas>
         <div id="outfit-panel" hidden>
-          <div id="outfit-title"></div>
-          <div id="outfit-columns">
-            <div class="column">
-              <div class="section-title" id="outfit-section"></div>
-              <div class="cards" id="outfit-options"></div>
-              <div class="section-title" id="pet-section"></div>
-              <div class="cards" id="pet-options"></div>
+          <div id="outfit-sheet">
+            <div id="outfit-title"></div>
+            <div id="outfit-columns">
+              <div class="column">
+                <div class="section-title" id="outfit-section"></div>
+                <div class="cards" id="outfit-options"></div>
+                <div class="section-title" id="pet-section"></div>
+                <div class="cards" id="pet-options"></div>
+              </div>
+              <div class="column">
+                <div class="section-title" id="colors-section"></div>
+                <div id="color-rows"></div>
+              </div>
             </div>
-            <div class="column">
-              <div class="section-title" id="colors-section"></div>
-              <div id="color-rows"></div>
-            </div>
+            <button id="outfit-close" type="button"></button>
           </div>
-          <button id="outfit-close" type="button"></button>
+        </div>
+        <div id="quests-panel" hidden>
+          <div id="quests-sheet">
+            <div id="quests-title"></div>
+            <div id="quests-rows"></div>
+            <button id="quests-close" type="button"></button>
+          </div>
         </div>
       </div>
-      <div id="toolbar">
-        <div id="hp"></div>
-        <div id="buttons">
-          <button id="music-button" type="button" aria-pressed="false"></button>
-          <button id="outfit-button" type="button"></button>
+      <div id="bottom">
+        <div id="toolbar">
+          <div id="sleep">
+            <div id="sleep-text"></div>
+            <div id="sleep-meter"><div id="sleep-fill"></div></div>
+          </div>
+          <form id="chat-form">
+            <input id="chat-input" type="text" maxlength="100" autocomplete="off" />
+          </form>
+          <button id="quests-button" type="button"></button>
+          <button id="music-button" type="button" aria-pressed="true"></button>
         </div>
+        <div id="chat-hint"></div>
       </div>
-      <div id="chat-log"></div>
-      <form id="chat-form">
-        <input
-          id="chat-input"
-          type="text"
-          maxlength="100"
-          autocomplete="off"
-        />
-      </form>
-      <div id="chat-hint"></div>
     </div>
     <script type="module" src="/src/main.ts"></script>
   </body>
