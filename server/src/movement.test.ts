@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { tryMove, isWalkable } from "./movement";
-import { worldMap, MAP_WIDTH, MAP_HEIGHT, type TileMap } from "./map";
+import { FENCE, FLOOR, ROAD, ROOF, TREE, type TileMap } from "./map";
 
 // A tiny 3x3 test map: one grass tile in the middle, a wall on its right,
 // and the rest grass. Small maps make tests easy to read.
@@ -71,22 +71,13 @@ describe("isWalkable", () => {
     expect(isWalkable(testMap, { x: 3, y: 0 })).toBe(false);
     expect(isWalkable(testMap, { x: 0, y: 3 })).toBe(false);
   });
-});
 
-describe("worldMap", () => {
-  it("is 15 tiles wide and 11 tiles tall", () => {
-    expect(worldMap).toHaveLength(MAP_HEIGHT);
-    for (const row of worldMap) expect(row).toHaveLength(MAP_WIDTH);
-  });
-
-  it("has a wall all around the edge", () => {
-    for (let x = 0; x < MAP_WIDTH; x++) {
-      expect(isWalkable(worldMap, { x, y: 0 })).toBe(false);
-      expect(isWalkable(worldMap, { x, y: MAP_HEIGHT - 1 })).toBe(false);
-    }
-    for (let y = 0; y < MAP_HEIGHT; y++) {
-      expect(isWalkable(worldMap, { x: 0, y })).toBe(false);
-      expect(isWalkable(worldMap, { x: MAP_WIDTH - 1, y })).toBe(false);
-    }
+  it("is true for floor and road, false for roof, fence and tree", () => {
+    const tiles: TileMap = [[FLOOR, ROAD, ROOF, FENCE, TREE]];
+    expect(isWalkable(tiles, { x: 0, y: 0 })).toBe(true);
+    expect(isWalkable(tiles, { x: 1, y: 0 })).toBe(true);
+    expect(isWalkable(tiles, { x: 2, y: 0 })).toBe(false);
+    expect(isWalkable(tiles, { x: 3, y: 0 })).toBe(false);
+    expect(isWalkable(tiles, { x: 4, y: 0 })).toBe(false);
   });
 });

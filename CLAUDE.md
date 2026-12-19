@@ -9,6 +9,14 @@ A small multiplayer tile-based RPG inspired by classic 2D online RPGs.
 - All art, names, characters, items and maps must be **original**.
 - **Never copy assets** (images, sprites, sounds, music, maps, names or text) from any existing game.
 
+## English learning
+
+Ternissa is an English-learning game and an MMORPG at the same time. Players are Portuguese speakers learning English.
+
+- **Every English term shown in the game has its Portuguese translation right below it.** Example: the "Bank" sign shows "Banco" on the line under it.
+- Store every visible name or label as a pair `{ en, pt }` (see `Term` in `server/src/map.ts` and `client/src/terms.ts`), never as a single English string.
+- Player accounts that save progress are planned. Keep player data easy to save later.
+
 ## Project layout
 
 This is a monorepo with two folders:

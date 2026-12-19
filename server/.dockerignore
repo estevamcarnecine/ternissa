@@ -1,0 +1,14 @@
+# Files Docker should NOT copy into the image.
+
+# Packages are installed fresh inside the image.
+node_modules
+
+# Tests are not needed to run the game.
+src/**/*.test.ts
+
+# Docker's own files, logs and secrets.
+Dockerfile
+.dockerignore
+*.log
+.env
+.env.*
