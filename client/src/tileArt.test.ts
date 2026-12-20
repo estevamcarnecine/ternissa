@@ -28,6 +28,12 @@ import {
   EASEL_HEIGHT,
   EASEL_WIDTH,
   easelPixel,
+  WALL_BEVEL,
+  groundLight,
+  outdoorLight,
+  shade,
+  smoothNoise,
+  wallShade,
   hasWindow,
   hash,
   isOpenTileKind,
@@ -362,5 +368,74 @@ describe("the tree picture", () => {
     for (const row of TREE_ROWS) {
       for (const letter of row) if (letter !== ".") expect(TREE_PALETTE[letter]).toMatch(HEX);
     }
+  });
+});
+
+describe("more 3D: light and shade", () => {
+  it("blends soft noise smoothly between 0 and 1", () => {
+    for (let x = 0; x < 200; x += 7) {
+      const value = smoothNoise(x, 13, 40, 1);
+      expect(value).toBeGreaterThanOrEqual(0);
+      expect(value).toBeLessThanOrEqual(1);
+      // Next-door pixels are almost the same: no hard jumps.
+      expect(Math.abs(smoothNoise(x + 1, 13, 40, 1) - value)).toBeLessThan(0.08);
+    }
+  });
+
+  it("lights the ground outside in gentle patches, from 0.92 to 1.06", () => {
+    const values = Array.from({ length: 400 }, (_, i) => groundLight(i * 5, i * 3));
+    expect(Math.min(...values)).toBeGreaterThanOrEqual(0.92);
+    expect(Math.max(...values)).toBeLessThanOrEqual(1.06);
+    expect(Math.max(...values) - Math.min(...values)).toBeGreaterThan(0.05); // it really changes
+  });
+
+  it("only lights the ground outside: rooms keep their own light", () => {
+    const view: MapView = { tileAt: (x, y) => [[GRASS, FLOOR, WALL]][y]?.[x] };
+    expect(outdoorLight(view, 0, 0, 3, 3)).toBe(groundLight(3, 3));
+    expect(outdoorLight(view, 1, 0, 3, 3)).toBe(1);
+    expect(outdoorLight(view, 2, 0, 3, 3)).toBe(1);
+  });
+
+  it("makes colors darker below 1 and brighter above 1", () => {
+    expect(shade("#808080", 1)).toBe("#808080");
+    expect(shade("#808080", 0.5)).toBe("#404040");
+    expect(shade("#808080", 1.5)).toBe("#c0c0c0");
+  });
+
+  it("throws a soft shadow down from a wall above, darkest right under it", () => {
+    const view: MapView = { tileAt: (x, y) => [[WALL], [FLOOR]][y]?.[x] };
+    const rows = [0, 1, 2, 3, 4, 5, 6].map((py) => wallShade(view, 0, 1, 8, py));
+    expect(rows[0]).toBeCloseTo(0.64);
+    for (let i = 1; i < rows.length; i++) expect(rows[i]).toBeGreaterThan(rows[i - 1]);
+    expect(rows[6]).toBe(1); // the shadow ends after 6 pixels
+  });
+
+  it("throws a shorter shadow from a wall on the left, and makes the corner darkest", () => {
+    const left: MapView = { tileAt: (x, y) => [[WALL, FLOOR]][y]?.[x] };
+    expect(wallShade(left, 1, 0, 0, 8)).toBeCloseTo(0.74);
+    expect(wallShade(left, 1, 0, 4, 8)).toBe(1);
+    const corner: MapView = { tileAt: (x, y) => [[WALL, WALL], [WALL, FLOOR]][y]?.[x] };
+    expect(wallShade(corner, 1, 1, 0, 0)).toBeLessThan(wallShade(left, 1, 0, 0, 0));
+    const open: MapView = { tileAt: (x, y) => [[FLOOR, FLOOR]][y]?.[x] };
+    expect(wallShade(open, 1, 0, 0, 0)).toBe(1);
+  });
+
+  it("rounds the right end of a wall top: darker toward the edge", () => {
+    const view: MapView = { tileAt: (x, y) => [[WALL, FLOOR], [WALL, FLOOR]][y]?.[x] };
+    for (let i = 1; i < WALL_BEVEL.length; i++) expect(WALL_BEVEL[i]).toBeLessThan(WALL_BEVEL[i - 1]);
+    const middle = tileColor(view, 0, 0, 8, 10);
+    const edge = tileColor(view, 0, 0, 14, 10);
+    const brightness = (hex: string) => parseInt(hex.slice(1, 3), 16);
+    expect(brightness(edge)).toBeLessThan(brightness(middle));
+  });
+
+  it("puts a soft shadow under a tree: darker in the middle than at the edge", () => {
+    const view: MapView = { tileAt: () => TREE };
+    const plain: MapView = { tileAt: () => GRASS };
+    const brightness = (hex: string) => parseInt(hex.slice(3, 5), 16);
+    const middle = brightness(tileColor(view, 5, 5, 9, 13)) / brightness(tileColor(plain, 5, 5, 9, 13));
+    const edge = brightness(tileColor(view, 5, 5, 3, 13)) / brightness(tileColor(plain, 5, 5, 3, 13));
+    expect(middle).toBeLessThan(edge);
+    expect(edge).toBeLessThan(1);
   });
 });

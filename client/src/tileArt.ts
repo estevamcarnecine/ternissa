@@ -25,7 +25,9 @@
 //   jukebox  the floor under the old disco machine (the machine is a sprite, see jukeboxPixel)
 // Pure functions only, so tests can check them without a browser.
 
-import { darken } from "./spriteData";
+import { darken, lighten } from "./spriteData";
+
+export { lighten };
 
 export const TILE_PIXELS = 16;
 
@@ -165,6 +167,32 @@ export function hash(x: number, y: number, salt = 0): number {
   h = Math.imul(h ^ (h >>> 13), 1274126177);
   h ^= h >>> 16;
   return (h >>> 0) / 4294967296;
+}
+
+// A soft value from 0 to 1 that changes slowly over the map: `cell` pixels
+// from one "random" point to the next, blended smoothly in between. Used
+// for big, gentle patches of light and shade on the ground.
+export function smoothNoise(x: number, y: number, cell: number, salt = 0): number {
+  const gx = Math.floor(x / cell);
+  const gy = Math.floor(y / cell);
+  const smooth = (t: number) => t * t * (3 - 2 * t);
+  const fx = smooth(x / cell - gx);
+  const fy = smooth(y / cell - gy);
+  const top = hash(gx, gy, salt) * (1 - fx) + hash(gx + 1, gy, salt) * fx;
+  const bottom = hash(gx, gy + 1, salt) * (1 - fx) + hash(gx + 1, gy + 1, salt) * fx;
+  return top * (1 - fy) + bottom * fy;
+}
+
+// How bright the ground outside is at this art pixel: a little darker or
+// lighter in big soft patches, like clouds passing over (from 0.92 to 1.06).
+export function groundLight(x: number, y: number): number {
+  return 0.92 + 0.14 * smoothNoise(x, y, 40, 51);
+}
+
+// Darker below 1, brighter above 1.
+export function shade(color: string, amount: number): string {
+  if (amount === 1) return color;
+  return amount < 1 ? darken(color, amount) : lighten(color, amount);
 }
 
 // What the art needs to know about the map around a tile.
@@ -330,12 +358,6 @@ function matColor(view: MapView, tx: number, ty: number, px: number, py: number)
   return ART.mat;
 }
 
-// Brighter by `amount` (1.1 is 10% brighter), never past white.
-export function lighten(hex: string, amount: number): string {
-  const value = parseInt(hex.slice(1), 16);
-  const channel = (shift: number) => Math.min(255, Math.round(((value >> shift) & 255) * amount));
-  return `#${((channel(16) << 16) | (channel(8) << 8) | channel(0)).toString(16).padStart(6, "0")}`;
-}
 
 // Walls and chalkboards are tall: you see their top, and their front when
 // nothing tall stands right below them.
@@ -374,11 +396,15 @@ function wallTopColor(view: MapView, tx: number, ty: number, px: number, py: num
   if (!wall(-1, 0) && px === 1) return ART.wallTopLight; // the lit left edge
   if (py === rows - 1 && rows < 16) return ART.wallTopEdge; // where the top meets the face
   const block = (Math.floor(px / 8) + ty) % 2 === 0 && py % 8 === 7;
-  if (block) return ART.wallTopJoint;
-  return hash(tx * TILE_PIXELS + px, ty * TILE_PIXELS + py, 36) < 0.06 ? ART.wallTopJoint : ART.wallTop;
+  const stone = block || hash(tx * TILE_PIXELS + px, ty * TILE_PIXELS + py, 36) < 0.06 ? ART.wallTopJoint : ART.wallTop;
+  // A rounded top: where the wall ends on the right, its last pixels turn
+  // away from the light and get darker.
+  if (!wall(1, 0) && px >= 12) return darken(stone, WALL_BEVEL[px - 12]);
+  return stone;
 }
 
 const FACE_TOP = 5; // pixels of wall top above the brick face
+export const WALL_BEVEL = [0.96, 0.9, 0.84]; // the right end of a wall top, darker toward the edge
 
 function wallColor(view: MapView, tx: number, ty: number, px: number, py: number): string {
   if (!showsWallFace(view, tx, ty)) return wallTopColor(view, tx, ty, px, py, 16);
@@ -521,9 +547,24 @@ function inside(px: number, py: number, x1: number, x2: number, y1: number, y2: 
   return px >= x1 && px <= x2 && py >= y1 && py <= y2;
 }
 
-// Furniture's shadow: the same shape, 2 pixels down and to the right.
-function shadowed(floor: string, hit: boolean): string {
-  return hit ? darken(floor, 0.72) : floor;
+// Furniture's shadow: the same shape, 2 pixels down and to the right, with
+// a softer edge (`fringe`) around it.
+function shadowed(floor: string, hit: boolean, fringe = false): string {
+  if (hit) return darken(floor, 0.68);
+  return fringe ? darken(floor, 0.86) : floor;
+}
+
+// How much a wall darkens the ground next to it (1: not at all). The light
+// comes from the top-left, so a wall above throws a soft shadow down over
+// 6 pixels, and a wall on the left over 4 pixels. Where both meet, the
+// corner is darkest.
+export function wallShade(view: MapView, tx: number, ty: number, px: number, py: number): number {
+  const above = view.tileAt(tx, ty - 1);
+  const left = view.tileAt(tx - 1, ty);
+  let amount = 1;
+  if ((above === WALL || above === BOARD) && py < 6) amount *= 0.64 + 0.36 * (py / 6);
+  if (left !== undefined && isWallKind(left) && px < 4) amount *= 0.74 + 0.26 * (px / 4);
+  return amount;
 }
 
 function deskColor(view: MapView, tx: number, ty: number, px: number, py: number): string {
@@ -533,7 +574,7 @@ function deskColor(view: MapView, tx: number, ty: number, px: number, py: number
   if (inside(px, py, 1, 14, 9, 11)) return px >= 13 ? ART.deskLeg : ART.deskFront; // the front, darker on the right
   if (inside(px, py, 2, 3, 12, 14) || inside(px, py, 12, 13, 12, 14)) return ART.deskLeg;
   const floor = floorColor(view, tx, ty, px, py);
-  return shadowed(floor, inside(px, py, 3, 15, 12, 14) || inside(px, py, 15, 15, 5, 11));
+  return shadowed(floor, inside(px, py, 3, 15, 12, 14) || inside(px, py, 15, 15, 5, 11), inside(px, py, 4, 15, 15, 15));
 }
 
 // The floor under a tall bookshelf, with its shadow. The shelf itself is a
@@ -563,7 +604,7 @@ function tableColor(view: MapView, tx: number, ty: number, px: number, py: numbe
   if (inside(px, py, 1, 14, 10, 11)) return px >= 13 ? ART.deskFront : ART.tableFront;
   if (inside(px, py, 2, 3, 12, 14) || inside(px, py, 12, 13, 12, 14)) return ART.deskLeg;
   const floor = floorColor(view, tx, ty, px, py);
-  return shadowed(floor, inside(px, py, 3, 15, 12, 14) || inside(px, py, 15, 15, 4, 11));
+  return shadowed(floor, inside(px, py, 3, 15, 12, 14) || inside(px, py, 15, 15, 4, 11), inside(px, py, 4, 15, 15, 15));
 }
 
 function bedColor(view: MapView, tx: number, ty: number, px: number, py: number): string {
@@ -817,11 +858,21 @@ function fenceColor(view: MapView, tx: number, ty: number, px: number, py: numbe
 }
 
 function treeGroundColor(tx: number, ty: number, px: number, py: number): string {
-  // A soft oval shadow where the tree stands.
-  const dx = (px - 9) / 6.5;
-  const dy = (py - 14) / 2.2;
-  if (dx * dx + dy * dy <= 1) return ART.tuft;
-  return grassColor(tx, ty, px, py);
+  // A soft oval shadow where the tree stands: darkest in the middle.
+  const dx = (px - 9) / 7;
+  const dy = (py - 13.5) / 2.6;
+  const d = dx * dx + dy * dy;
+  const grass = grassColor(tx, ty, px, py);
+  return d <= 1 ? darken(grass, 0.62 + 0.3 * d) : grass;
+}
+
+// How bright the light is on this pixel: outside, big soft patches of light
+// and shade, like clouds passing over (see groundLight); inside, always 1.
+// The map picture uses it on top of tileColor.
+export function outdoorLight(view: MapView, tx: number, ty: number, px: number, py: number): number {
+  const kind = view.tileAt(tx, ty);
+  const outside = kind !== undefined && (OUTDOOR.includes(kind) || kind === WATER || kind === FENCE);
+  return outside ? groundLight(tx * TILE_PIXELS + px, ty * TILE_PIXELS + py) : 1;
 }
 
 // The color of pixel (px, py) inside tile (tx, ty).
@@ -879,11 +930,9 @@ export function tileColor(view: MapView, tx: number, ty: number, px: number, py:
       color = grassColor(tx, ty, px, py);
   }
   if (isWallKind(kind)) return color;
-  // Tall things cast a shadow below them and to their right (the light
+  // Walls cast a soft shadow below them and to their right (the light
   // comes from the top-left).
-  const shadeBelow = (above: number | undefined) => above === WALL || above === BOARD;
-  if (shadeBelow(view.tileAt(tx, ty - 1)) && py < 3) color = darken(color, 0.8);
-  else if (isWallKind(view.tileAt(tx - 1, ty)) && view.tileAt(tx - 1, ty) !== undefined && px < 3) color = darken(color, 0.82);
+  color = shade(color, wallShade(view, tx, ty, px, py));
   // A wall lamp's warm light on the ground right below it.
   if (wallDecor(view, tx, ty - 1) === "lamp") {
     const d = Math.hypot(px - 7.5, py + 4);

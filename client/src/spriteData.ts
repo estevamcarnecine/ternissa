@@ -7,6 +7,7 @@
 //   h  hair under a hat     s  skin          e  eyes
 //   c  body color           d  body shadow (a darker body color)
 //   p  legs color           b  boots color
+//   r  legs in shadow       m  boots in shadow (the leg further away)
 //   t  the gold tassel of the graduation cap
 //
 // Add-ons are drawn on top (see ADDONS below), with their own fixed colors.
@@ -19,7 +20,15 @@
 export const SPRITE_SIZE = 16;
 
 export type Facing = "up" | "down" | "left" | "right";
-export type Frame = "stand" | "walkA" | "walkB";
+// One walking step has two pictures: a foot forward (walkA, or walkB on the
+// next step), then the feet passing each other ("pass"), when the body bobs
+// up a little. Standing still is "stand".
+export type Frame = "stand" | "walkA" | "pass" | "walkB";
+
+// How many art pixels the body goes up in this picture: the walking bob.
+export function bobPixels(frame: Frame): number {
+  return frame === "pass" ? 1 : 0;
+}
 export type Palette = Record<string, string>; // letter -> color
 
 // The colors a player picked, already turned into paint (hex) colors.
@@ -253,21 +262,24 @@ const BODY_LEFT = [
 ];
 
 // prettier-ignore
+const LEGS_FRONT_STAND = [
+  "...opppoopppo...",
+  "...obbo..obbo...",
+  "................",
+];
+// prettier-ignore
 const LEGS_FRONT: Record<Frame, string[]> = {
-  stand: [
-    "...opppoopppo...",
-    "...obbo..obbo...",
-    "................",
+  stand: LEGS_FRONT_STAND,
+  pass: LEGS_FRONT_STAND,
+  walkA: [ // the left leg steps down, the right foot is lifted
+    "...opppoommmo...",
+    "...opppo.ooo....",
+    "...obbbo........",
   ],
-  walkA: [ // right foot lifted
-    "...opppoobbbo...",
-    "...obbo.........",
-    "................",
-  ],
-  walkB: [ // left foot lifted
-    "...obbboopppo...",
-    ".........obbo...",
-    "................",
+  walkB: [ // the right leg steps down, the left foot is lifted
+    "...ommmoopppo...",
+    "....ooo.opppo...",
+    "........obbbo...",
   ],
 };
 
@@ -277,12 +289,22 @@ const LEGS_LEFT_STAND = [
   "....obbbbbo.....",
   "................",
 ];
+// Seen from the side: the near leg in full color, the far leg in shadow.
 // prettier-ignore
-const LEGS_LEFT_WALK = [
-  "...oppo.oppo....",
-  "..obbo...obbo...",
-  "................",
-];
+const LEGS_LEFT: Record<Frame, string[]> = {
+  stand: LEGS_LEFT_STAND,
+  pass: LEGS_LEFT_STAND,
+  walkA: [ // the near leg forward
+    "...oppo..orro...",
+    "..obbo....ommo..",
+    "................",
+  ],
+  walkB: [ // the far leg forward
+    "...orro..oppo...",
+    "..ommo....obbo..",
+    "................",
+  ],
+};
 
 function mirror(rows: string[]): string[] {
   return rows.map((row) => [...row].reverse().join(""));
@@ -393,8 +415,7 @@ export function characterRows(outfitId: string, facing: Facing, frame: Frame, ad
   const dress = (rows: string[], side: "down" | "up" | "left") => (addon ? wear(rows, addon[side]) : rows);
   if (facing === "down") return dress([...head.down, ...BODY_FRONT, ...LEGS_FRONT[frame]], "down");
   if (facing === "up") return dress([...head.up, ...BODY_FRONT, ...LEGS_FRONT[frame]], "up");
-  const legs = frame === "stand" ? LEGS_LEFT_STAND : LEGS_LEFT_WALK;
-  const left = dress([...head.left, ...BODY_LEFT, ...legs], "left");
+  const left = dress([...head.left, ...BODY_LEFT, ...LEGS_LEFT[frame]], "left");
   return facing === "left" ? left : mirror(left);
 }
 
@@ -425,6 +446,8 @@ export function characterPalette(colors: PartColors): Palette {
     d: darken(colors.body),
     p: colors.legs,
     b: colors.boots,
+    r: darken(colors.legs),
+    m: darken(colors.boots),
     t: TASSEL,
     ...ADDON_COLORS,
   };
@@ -437,8 +460,7 @@ export function characterPalette(colors: PartColors): Palette {
 //   e  eyes        n  nose
 //
 // Pets are small: they use only the bottom part of the 16 x 16 square.
-// A walking pet hops (the drawing moves up a little), so there is one
-// picture per direction.
+// One picture per direction; the walking legs are made from it (see petRows).
 
 type PetSet = Record<"down" | "up" | "left", string[]>;
 
@@ -670,12 +692,68 @@ export function isKnownPet(petId: string): boolean {
   return petId in PET_SHAPES;
 }
 
-// The 16 rows of a pet looking one way. Empty rows on top make it sit low.
-export function petRows(petId: string, facing: Facing): string[] {
+// The 16 rows of a pet looking one way, in one step of the walk. Empty rows
+// on top make it sit low.
+export function petRows(petId: string, facing: Facing, frame: Frame = "stand"): string[] {
   const shape = PET_SHAPES[petId] ?? CAT;
-  const rows = facing === "right" ? mirror(shape.left) : shape[facing];
+  const side = facing === "left" || facing === "right";
+  const base = side ? shape.left : shape[facing];
+  const walking = petLegs(base, side, frame);
+  const rows = facing === "right" ? mirror(walking) : walking;
   const empty = Array<string>(SPRITE_SIZE - rows.length).fill(".".repeat(SPRITE_SIZE));
   return [...empty, ...rows];
+}
+
+// The pieces of colored pixels in a row: [first, last] columns of each.
+export function pixelGroups(row: string): [number, number][] {
+  const groups: [number, number][] = [];
+  [...row].forEach((pixel, x) => {
+    if (pixel === ".") return;
+    const last = groups.at(-1);
+    if (last && last[1] === x - 1) last[1] = x;
+    else groups.push([x, x]);
+  });
+  return groups;
+}
+
+// The rows at the bottom of a pet that are its legs: rows with exactly two
+// pieces (the two legs), under the body (one piece).
+export function legRowIndexes(rows: readonly string[]): number[] {
+  let end = rows.length;
+  while (end > 0 && !rows[end - 1].includes("o") && pixelGroups(rows[end - 1]).length === 0) end--;
+  const legs: number[] = [];
+  for (let y = end - 1; y >= 0 && pixelGroups(rows[y]).length === 2; y--) legs.unshift(y);
+  return legs;
+}
+
+// Move the pixels from column `from` to `to` sideways by dx ("." fills the gap).
+function shiftPiece(row: string, from: number, to: number, dx: number): string {
+  const pixels = [...row];
+  const piece = pixels.slice(from, to + 1);
+  for (let x = from; x <= to; x++) pixels[x] = ".";
+  piece.forEach((pixel, i) => {
+    const x = from + i + dx;
+    if (x >= 0 && x < pixels.length) pixels[x] = pixel;
+  });
+  return pixels.join("");
+}
+
+// A pet's walking legs. From the side the legs swing: apart (walkA), then
+// the other way (walkB). From the front or back one foot is lifted under
+// the body: the right one (walkA), then the left one (walkB).
+function petLegs(rows: readonly string[], side: boolean, frame: Frame): string[] {
+  if (frame === "stand" || frame === "pass") return [...rows];
+  const legs = legRowIndexes(rows);
+  if (legs.length === 0) return [...rows];
+  const swing = frame === "walkA" ? 1 : -1;
+  return rows.map((row, y) => {
+    if (!legs.includes(y)) return row;
+    const [front, back] = pixelGroups(row);
+    if (side) return shiftPiece(shiftPiece(row, back[0], back[1], swing), front[0], front[1], -swing);
+    if (y !== legs.at(-1)) return row;
+    const lifted = frame === "walkA" ? back : front;
+    return shiftPiece(row, lifted[0], lifted[1], 99); // gone from the bottom row: lifted
+  });
 }
 
 // ---------- Light on top ----------
@@ -692,4 +770,43 @@ export function topLitPixels(rows: readonly string[], outline = "o"): boolean[][
       return above === outline && twoAbove === ".";
     }),
   );
+}
+
+// ---------- Shading: making characters and pets look round ----------
+
+// The paint for every pixel of a character or pet, with soft 3D shading:
+// - the outline takes a dark shade of the color next to it (brown next to
+//   skin, dark blue next to blue trousers), instead of plain black;
+// - pixels right under the top outline catch the light (see topLitPixels);
+// - pixels on the right edge are in shade (the light comes from the left).
+// Undefined means see-through.
+export function shadedColors(rows: readonly string[], palette: Palette, outline = "o"): (string | undefined)[][] {
+  const lit = topLitPixels(rows, outline);
+  const at = (x: number, y: number) => rows[y]?.[x] ?? ".";
+  return rows.map((row, y) =>
+    [...row].map((letter, x) => {
+      const color = palette[letter];
+      if (!color) return undefined;
+      if (letter === outline) {
+        const next = [at(x, y + 1), at(x + 1, y), at(x - 1, y), at(x, y - 1)].find(
+          (n) => n !== "." && n !== outline && palette[n] !== undefined && palette[n] !== color,
+        );
+        return next ? darken(palette[next], OUTLINE_SHADE) : color;
+      }
+      if (lit[y][x]) return lighten(color, 1.2);
+      const right = at(x + 1, y);
+      if (right === "." || right === outline) return darken(color, RIGHT_SHADE);
+      return color;
+    }),
+  );
+}
+
+export const OUTLINE_SHADE = 0.4; // how dark an outline is next to a color
+export const RIGHT_SHADE = 0.84; // how dark the shaded right edge is
+
+// Brighter by `amount` (1.2 is 20% brighter), never past white.
+export function lighten(hex: string, amount: number): string {
+  const value = parseInt(hex.slice(1), 16);
+  const channel = (shift: number) => Math.min(255, Math.round(((value >> shift) & 255) * amount));
+  return `#${((channel(16) << 16) | (channel(8) << 8) | channel(0)).toString(16).padStart(6, "0")}`;
 }

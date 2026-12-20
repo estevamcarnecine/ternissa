@@ -55,4 +55,11 @@ describe("walking pictures", () => {
     expect(frameAt(step2, 2050)).toBe("walkA");
     expect(frameAt(step2, 2000 + SLIDE_MS)).toBe("stand");
   });
+
+  it("shows the feet passing each other in the second half of a step", () => {
+    const step = moveTo(moveTo(undefined, 0, 0, 0), 1, 0, 1000);
+    expect(frameAt(step, 1000 + SLIDE_MS / 2 - 1)).toBe("walkB");
+    expect(frameAt(step, 1000 + SLIDE_MS / 2)).toBe("pass");
+    expect(frameAt(step, 1000 + SLIDE_MS - 1)).toBe("pass");
+  });
 });

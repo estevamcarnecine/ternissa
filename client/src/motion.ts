@@ -53,8 +53,11 @@ export function moveTo(
   return { fromX: here.x, fromY: here.y, toX: x, toY: y, startedAt: now, steps: previous.steps + 1 };
 }
 
-// Standing still: the standing picture. Walking: swap feet every step.
+// Standing still: the standing picture. Walking: the first half of a step
+// has a foot forward (the other foot on the next step), the second half the
+// feet passing each other (when the body bobs up).
 export function frameAt(motion: Motion, now: number): Frame {
   if (!isSliding(motion, now)) return "stand";
+  if (now - motion.startedAt >= SLIDE_MS / 2) return "pass";
   return motion.steps % 2 === 0 ? "walkA" : "walkB";
 }

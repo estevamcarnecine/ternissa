@@ -13,10 +13,11 @@
 import { io } from "socket.io-client";
 import { TERMS, showTerm, type Term } from "./terms";
 import { MusicPlayer, type MusicInfo } from "./music";
+import { CHARACTER_VIEW, PET_VIEW, SLEEPER_HEAD_ROWS } from "./models";
 import { characterSprite, easelSprite, jukeboxSprite, mapPicture, petSprite, shelfSprite, treeSprite } from "./sprites";
 import { frameAt, moveTo, positionAt, type Motion } from "./motion";
 import { directionTo, petTileAfterOwnerUpdate } from "./petFollow";
-import { isKnownPet, type Facing, type PartColors } from "./spriteData";
+import { bobPixels, isKnownPet, type Facing, type PartColors } from "./spriteData";
 import { HeldDirections, directionForKey, nextStepTime, type Direction } from "./input";
 import { EASEL_HEIGHT, JUKEBOX, JUKEBOX_HEIGHT, LESSON_BOARD, SHELF, SHELF_HEIGHT, TREE, isOpenTileKind, shelfVariant } from "./tileArt";
 import {
@@ -201,7 +202,8 @@ const TIRED_AT = 30; // a sleep bar shows over students with this many sleep poi
 
 const COLORS = {
   background: "#22301f", // around the map, when the window is bigger than the university
-  shadow: "rgba(40, 24, 10, 0.28)",
+  shadow: "rgba(40, 24, 10, 0.42)",
+  shadowSoft: "rgba(40, 24, 10, 0.22)",
   balloonShadow: "rgba(60, 30, 10, 0.22)",
   noteBubble: "#e9f1ff",
   noteEdge: "#5872a8",
@@ -598,11 +600,26 @@ function drawSleepBar(centerX: number, y: number, sleep: number, max: number): v
 }
 
 // A soft shadow on the ground, a little to the right: the light comes from the top-left.
-function drawShadow(centerX: number, bottomY: number): void {
-  ctx.fillStyle = COLORS.shadow;
+function drawShadow(centerX: number, bottomY: number, width = 24, height = 8): void {
+  softShadow(centerX + PIXEL, bottomY, width, height);
+}
+
+// A soft oval shadow on the ground: dark in the middle, fading out at the
+// edge, a little to the right of whoever casts it (the light comes from the
+// top-left).
+function softShadow(centerX: number, centerY: number, width: number, height: number): void {
+  ctx.save();
+  ctx.translate(centerX, centerY);
+  ctx.scale(1, height / width);
+  const glow = ctx.createRadialGradient(0, 0, 0, 0, 0, width);
+  glow.addColorStop(0, COLORS.shadow);
+  glow.addColorStop(0.55, COLORS.shadowSoft);
+  glow.addColorStop(1, "rgba(40, 24, 10, 0)");
+  ctx.fillStyle = glow;
   ctx.beginPath();
-  ctx.ellipse(centerX + PIXEL, bottomY, 19, 6, 0, 0, Math.PI * 2);
+  ctx.arc(0, 0, width, 0, Math.PI * 2);
   ctx.fill();
+  ctx.restore();
 }
 
 // Color ids turned into paint colors (from the list the server sent).
@@ -616,27 +633,44 @@ function partColors(who: { colors: Record<BodyPart, string> }): PartColors {
   };
 }
 
-// A pet: small, with a little shadow. It hops while walking.
+// A pet: small, with a little shadow. While walking its legs move, and it
+// hops a little when its feet pass each other.
 function drawPet(petId: string, facing: Facing, motion: Motion, now: number): void {
   const pos = positionAt(motion, now);
   const left = screenX(pos.x);
-  const hop = frameAt(motion, now) === "stand" ? 0 : PIXEL;
-  const top = screenY(pos.y) - PIXEL * 2;
-  ctx.fillStyle = COLORS.shadow;
-  ctx.beginPath();
-  ctx.ellipse(left + TILE_SIZE / 2 + PIXEL, top + PIXEL * 15, 12, 5, 0, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.drawImage(petSprite(petId, facing), left, top - hop, TILE_SIZE, TILE_SIZE);
+  const frame = frameAt(motion, now);
+  const feet = feetY(pos.y);
+  softShadow(left + TILE_SIZE / 2 + PIXEL, feet, 16, 6);
+  drawModel(petSprite(petId, facing, frame), left, feet, PET_VIEW.footRow, bobPixels(frame) * PIXEL);
+}
+
+// Characters and pets are 3D models painted with finer pixels than the map
+// (2 screen pixels per pixel instead of 4), so they look round and smooth.
+const MODEL_PIXEL = PIXEL / 2;
+// The new characters are taller than a tile: names and balloons go this much higher.
+const HEAD_LIFT = 22;
+
+// Where the feet of someone standing on this tile row touch the ground.
+function feetY(tileY: number): number {
+  return screenY(tileY) + PIXEL * 13;
+}
+
+// Draw a model picture with its feet (picture row `footRow`) on the ground at `feet`.
+function drawModel(sprite: HTMLCanvasElement, left: number, feet: number, footRow: number, lift = 0): void {
+  const top = feet - footRow * MODEL_PIXEL - lift;
+  ctx.drawImage(sprite, left, top, sprite.width * MODEL_PIXEL, sprite.height * MODEL_PIXEL);
 }
 
 function drawPlayer(player: Player, motion: Motion, now: number): void {
   if (player.asleep) return drawSleeper(player);
   const pos = positionAt(motion, now);
   const left = screenX(pos.x);
-  const top = screenY(pos.y) - PIXEL * 2; // a little up, so the feet touch the tile's bottom
-  drawShadow(left + TILE_SIZE / 2, top + PIXEL * 15);
-  const sprite = characterSprite(player.outfit, partColors(player), player.facing, frameAt(motion, now), player.addon);
-  ctx.drawImage(sprite, left, top, TILE_SIZE, TILE_SIZE);
+  const feet = feetY(pos.y);
+  drawShadow(left + TILE_SIZE / 2, feet);
+  const frame = frameAt(motion, now);
+  const sprite = characterSprite(player.outfit, partColors(player), player.facing, frame, player.addon);
+  // The body bobs up when the feet pass each other (the shadow stays on the ground).
+  drawModel(sprite, left, feet, CHARACTER_VIEW.footRow, bobPixels(frame) * PIXEL);
 }
 
 // A student sleeping in a bed: their head on the pillow, and a blanket in
@@ -646,8 +680,9 @@ function drawSleeper(player: Player): void {
   const top = screenY(player.y);
   const colors = partColors(player);
   const sprite = characterSprite(player.outfit, colors, "down", "stand", player.addon);
-  const art = sprite.width / 16; // the sprite's size of one art pixel
-  ctx.drawImage(sprite, 0, 0, sprite.width, 7 * art, left, top + PIXEL, TILE_SIZE, 7 * PIXEL);
+  // Only the head (the top rows of the picture), resting on the pillow.
+  const headRows = SLEEPER_HEAD_ROWS;
+  ctx.drawImage(sprite, 0, 0, sprite.width, headRows, left, top - 10, sprite.width * MODEL_PIXEL, headRows * MODEL_PIXEL);
   ctx.fillStyle = colors.body;
   ctx.fillRect(left + 2 * PIXEL, top + 7 * PIXEL, 12 * PIXEL, 7 * PIXEL);
   ctx.fillStyle = "rgba(0, 0, 0, 0.18)"; // the fold at the top of the blanket
@@ -656,16 +691,17 @@ function drawSleeper(player: Player): void {
 
 function drawNpc(npc: Npc): void {
   const left = screenX(npc.x);
-  const top = screenY(npc.y) - PIXEL * 2;
-  drawShadow(left + TILE_SIZE / 2, top + PIXEL * 15);
-  ctx.drawImage(characterSprite(npc.outfit, partColors(npc), npc.facing, "stand"), left, top, TILE_SIZE, TILE_SIZE);
+  const feet = feetY(npc.y);
+  drawShadow(left + TILE_SIZE / 2, feet);
+  drawModel(characterSprite(npc.outfit, partColors(npc), npc.facing, "stand"), left, feet, CHARACTER_VIEW.footRow);
 }
 
 // The name (and, when tired, the sleep bar) above a character. Drawn after everyone and
 // every pet, so nothing ever covers a name.
 function drawPlayerLabel(player: Player, motion: Motion, now: number): void {
   const pos = positionAt(motion, now);
-  const top = screenY(pos.y) - PIXEL * 2;
+  // Sleepers lie in bed: their name stays low.
+  const top = screenY(pos.y) - PIXEL * 2 - (player.asleep ? 0 : HEAD_LIFT);
   const centerX = screenX(pos.x) + TILE_SIZE / 2;
 
   // Name above the head. Yours is golden.
@@ -690,7 +726,7 @@ function drawPlayerLabel(player: Player, motion: Motion, now: number): void {
 // An NPC's name, in English with the Portuguese below. When you stand
 // close, a bubble tells you how to start talking.
 function drawNpcLabel(npc: Npc): void {
-  const top = screenY(npc.y) - PIXEL * 2;
+  const top = screenY(npc.y) - PIXEL * 2 - HEAD_LIFT;
   const centerX = screenX(npc.x) + TILE_SIZE / 2;
   ctx.textAlign = "center";
   ctx.textBaseline = "alphabetic";
@@ -846,7 +882,7 @@ function drawBalloon(shown: ShownBalloon, mouthX: number, mouthY: number, center
 
 // Where a character's mouth is on the screen (a little to the side they look).
 function mouthAt(tileX: number, tileY: number, facing: Direction): { x: number; y: number; centerX: number } {
-  const top = screenY(tileY) - PIXEL * 2;
+  const top = screenY(tileY) - PIXEL * 2 - HEAD_LIFT;
   const side = facing === "left" ? -PIXEL * 2 : facing === "right" ? PIXEL * 2 : PIXEL;
   const centerX = screenX(tileX) + TILE_SIZE / 2;
   return { x: centerX + side, y: top + PIXEL * 9, centerX };

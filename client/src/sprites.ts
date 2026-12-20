@@ -1,18 +1,9 @@
 // Turns the text pixel art from spriteData.ts into small pictures (canvases)
 // the game can draw quickly. Each picture is made once and then reused.
 
-import {
-  PET_PALETTES,
-  SPRITE_SIZE,
-  characterPalette,
-  characterRows,
-  petRows,
-  topLitPixels,
-  type Facing,
-  type Frame,
-  type Palette,
-  type PartColors,
-} from "./spriteData";
+import { PET_PALETTES, SPRITE_SIZE, type Facing, type Frame, type Palette, type PartColors } from "./spriteData";
+import { renderShapes } from "./model3d";
+import { characterShapes, characterView, petShapes, petView } from "./models";
 import { TREE_PALETTE, TREE_ROWS } from "./tileData";
 import {
   EASEL_HEIGHT,
@@ -24,18 +15,17 @@ import {
   SHELF_WIDTH,
   TILE_PIXELS,
   easelPixel,
-  lighten,
   shelfPixel,
+  outdoorLight,
+  shade,
   tileColor,
   type MapView,
 } from "./tileArt";
 
 const cache = new Map<string, HTMLCanvasElement>();
 
-// Paint the rows onto a canvas (16 x 16 for characters), one pixel per letter.
-// With `topLight`, the pixels that catch the light from above are a little brighter.
-function render(rows: string[], palette: Palette, topLight = false): HTMLCanvasElement {
-  const lit = topLight ? topLitPixels(rows) : undefined;
+// Paint the rows onto a canvas (the trees), one pixel per letter.
+function render(rows: string[], palette: Palette): HTMLCanvasElement {
   const canvas = document.createElement("canvas");
   canvas.width = rows[0]?.length ?? SPRITE_SIZE;
   canvas.height = rows.length;
@@ -44,7 +34,7 @@ function render(rows: string[], palette: Palette, topLight = false): HTMLCanvasE
     [...row].forEach((letter, x) => {
       const color = palette[letter];
       if (!color) return; // "." is see-through
-      ctx.fillStyle = lit?.[y][x] ? lighten(color, 1.2) : color;
+      ctx.fillStyle = color;
       ctx.fillRect(x, y, 1, 1);
     });
   });
@@ -60,8 +50,24 @@ function cached(key: string, make: () => HTMLCanvasElement): HTMLCanvasElement {
   return sprite;
 }
 
+// Paint a picture made by the 3D painter (see model3d.ts).
+function paint(colors: (string | undefined)[][]): HTMLCanvasElement {
+  const canvas = document.createElement("canvas");
+  canvas.width = colors[0]?.length ?? 0;
+  canvas.height = colors.length;
+  const ctx = canvas.getContext("2d")!;
+  colors.forEach((row, y) =>
+    row.forEach((color, x) => {
+      if (!color) return; // see-through
+      ctx.fillStyle = color;
+      ctx.fillRect(x, y, 1, 1);
+    }),
+  );
+  return canvas;
+}
+
 // A character in an outfit and colors (and maybe an add-on), looking one way,
-// in one step of the walk.
+// in one step of the walk: a 3D model painted as pixel art (see models.ts).
 export function characterSprite(
   outfitId: string,
   colors: PartColors,
@@ -70,12 +76,12 @@ export function characterSprite(
   addonId = "none",
 ): HTMLCanvasElement {
   const key = `${outfitId}/${colors.head}/${colors.body}/${colors.legs}/${colors.boots}/${facing}/${frame}/${addonId}`;
-  return cached(key, () => render(characterRows(outfitId, facing, frame, addonId), characterPalette(colors), true));
+  return cached(key, () => paint(renderShapes(characterShapes(outfitId, colors, frame, addonId), characterView(facing))));
 }
 
-export function petSprite(petId: string, facing: Facing): HTMLCanvasElement {
-  return cached(`pet/${petId}/${facing}`, () =>
-    render(petRows(petId, facing), PET_PALETTES[petId] ?? PET_PALETTES.cat, true),
+export function petSprite(petId: string, facing: Facing, frame: Frame = "stand"): HTMLCanvasElement {
+  return cached(`pet/${petId}/${facing}/${frame}`, () =>
+    paint(renderShapes(petShapes(petId, PET_PALETTES[petId] ?? PET_PALETTES.cat, frame), petView(facing))),
   );
 }
 
@@ -129,7 +135,8 @@ export function mapPicture(width: number, height: number, view: MapView): HTMLCa
     for (let tx = 0; tx < width; tx++) {
       for (let py = 0; py < TILE_PIXELS; py++) {
         for (let px = 0; px < TILE_PIXELS; px++) {
-          const color = parseInt(tileColor(view, tx, ty, px, py).slice(1), 16);
+          const paint = shade(tileColor(view, tx, ty, px, py), outdoorLight(view, tx, ty, px, py));
+          const color = parseInt(paint.slice(1), 16);
           const i = ((ty * TILE_PIXELS + py) * canvas.width + tx * TILE_PIXELS + px) * 4;
           image.data[i] = color >> 16;
           image.data[i + 1] = (color >> 8) & 255;
