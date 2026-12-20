@@ -1,7 +1,8 @@
 # The Ternissa game server in a container.
 #
 # Build:  docker build -t ternissa-server server
-# Run:    docker run --rm -p 3000:3000 ternissa-server
+# Run:    docker run --rm -p 3000:3000 -v ternissa-data:/app/data ternissa-server
+#         (-v keeps the saved players in a Docker volume called ternissa-data)
 
 # Start from the official Node.js 24 image. "alpine" is a very small Linux.
 FROM node:24-alpine
@@ -19,6 +20,13 @@ RUN npm ci --omit=dev && npm cache clean --force
 
 # Now copy the game code. .dockerignore keeps tests and node_modules out.
 COPY src ./src
+
+# The folder for the database file. It belongs to the "node" user, so the
+# server may write there. VOLUME means it lives outside the image, so saved
+# players are kept when the container is replaced.
+RUN mkdir -p /app/data && chown node:node /app/data
+VOLUME /app/data
+ENV DATABASE_PATH=/app/data/ternissa.db
 
 # Do not run as the all-powerful "root" user. The node image has a normal user.
 USER node

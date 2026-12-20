@@ -78,9 +78,17 @@
       }
       /* Wooden buttons. */
       #music-button,
+      #account-button,
+      #account-create,
+      #account-login,
+      #account-logout,
+      #account-close,
       #quests-button,
+      #shop-button,
       #outfit-close,
-      #quests-close {
+      #quests-close,
+      #shop-close,
+      #trail-close {
         padding: 6px 18px;
         background: linear-gradient(180deg, #7a5233, var(--wood));
         border: 2px solid var(--wood-light);
@@ -93,15 +101,31 @@
         transition: transform 0.08s;
       }
       #music-button:hover,
+      #account-button:hover,
+      #account-create:hover,
+      #account-login:hover,
+      #account-logout:hover,
+      #account-close:hover,
       #quests-button:hover,
+      #shop-button:hover,
       #outfit-close:hover,
-      #quests-close:hover {
+      #quests-close:hover,
+      #shop-close:hover,
+      #trail-close:hover {
         background: linear-gradient(180deg, #9a6a42, var(--wood-light));
       }
       #music-button:active,
+      #account-button:active,
+      #account-create:active,
+      #account-login:active,
+      #account-logout:active,
+      #account-close:active,
       #quests-button:active,
+      #shop-button:active,
       #outfit-close:active,
-      #quests-close:active {
+      #quests-close:active,
+      #shop-close:active,
+      #trail-close:active {
         transform: translateY(2px);
         box-shadow: inset 0 2px 0 rgba(255, 230, 190, 0.25), 0 1px 0 #2a1c12;
       }
@@ -112,7 +136,12 @@
 
       /* ---------- The outfit and quest panels: a sheet of paper over the map ---------- */
       #outfit-panel,
-      #quests-panel {
+      #quests-panel,
+      #shop-panel,
+      #account-panel,
+      #listen-panel,
+      #lesson-panel,
+      #sleep-panel {
         position: absolute;
         inset: 0;
         display: flex;
@@ -121,11 +150,21 @@
         background: rgba(30, 20, 12, 0.55);
       }
       #outfit-panel[hidden],
-      #quests-panel[hidden] {
+      #quests-panel[hidden],
+      #shop-panel[hidden],
+      #account-panel[hidden],
+      #listen-panel[hidden],
+      #lesson-panel[hidden],
+      #sleep-panel[hidden] {
         display: none;
       }
       #outfit-sheet,
-      #quests-sheet {
+      #quests-sheet,
+      #shop-sheet,
+      #account-sheet,
+      #listen-sheet,
+      #lesson-sheet,
+      #sleep-sheet {
         display: flex;
         flex-direction: column;
         align-items: center;
@@ -139,17 +178,38 @@
         text-align: center;
       }
       #outfit-sheet .pt,
-      #quests-sheet .pt {
+      #quests-sheet .pt,
+      #shop-sheet .pt,
+      #account-sheet .pt,
+      #listen-sheet .pt,
+      #lesson-sheet .pt,
+      #sleep-sheet .pt {
         color: var(--pt-on-paper);
       }
       #outfit-title .en,
-      #quests-title .en {
+      #quests-title .en,
+      #shop-title .en,
+      #account-title .en {
         font-size: 22px;
         font-weight: 700;
       }
       #outfit-title .pt,
-      #quests-title .pt {
+      #quests-title .pt,
+      #shop-title .pt,
+      #account-title .pt {
         font-size: 16px;
+      }
+      /* Big panels scroll inside the map frame when the window is small. */
+      #outfit-sheet,
+      #shop-sheet {
+        max-height: calc(100% - 24px);
+        overflow-y: auto;
+      }
+      #outfit-hint .en {
+        font-size: 14px;
+      }
+      #outfit-hint .pt {
+        font-size: 12px;
       }
       /* Left: outfit and pet cards. Right: the color dots. */
       #outfit-columns {
@@ -170,7 +230,9 @@
       }
       .cards {
         display: flex;
+        flex-wrap: wrap;
         gap: 10px;
+        max-width: 440px;
       }
       .card {
         display: flex;
@@ -236,12 +298,103 @@
         outline: 3px solid #e0a63a;
       }
       #outfit-close,
-      #quests-close {
+      #quests-close,
+      #shop-close {
         min-width: 120px;
       }
       #outfit-sheet #outfit-close .pt,
-      #quests-sheet #quests-close .pt {
+      #quests-sheet #quests-close .pt,
+      #shop-sheet #shop-close .pt {
         color: var(--gold); /* gold reads well on the wooden button */
+      }
+      /* The shop: your gold on top, then one row of item cards per section. */
+      #shop-gold {
+        padding: 4px 16px;
+        background: #fff1c9;
+        border: 2px solid #e9a92c;
+        border-radius: 999px;
+      }
+      #shop-gold .en {
+        font-weight: 800;
+        color: #a3701a;
+      }
+      #shop-gold .pt {
+        font-size: 12px;
+      }
+      #shop-sections {
+        display: flex;
+        flex-direction: column;
+        gap: 14px;
+        text-align: left;
+      }
+      #shop-sections .cards {
+        max-width: 560px;
+      }
+      .shop-item {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 4px;
+        width: 128px;
+        padding: 8px 6px 10px;
+        background: var(--paper-dark);
+        border: 3px solid transparent;
+        border-radius: 12px;
+        text-align: center;
+      }
+      .shop-item.is-owned {
+        border-color: #7fbf6a;
+        background: #eef6df;
+      }
+      .shop-item canvas {
+        width: 64px;
+        height: 64px;
+      }
+      .shop-item .en {
+        font-size: 15px;
+      }
+      .shop-item .pt {
+        font-size: 13px;
+      }
+      .price .en {
+        font-weight: 800;
+        color: #a3701a;
+      }
+      .price .pt {
+        font-size: 12px;
+      }
+      .buy {
+        width: 100%;
+        padding: 4px 6px;
+        background: linear-gradient(180deg, #ffd56b, #e9a92c);
+        border: 0;
+        border-radius: 10px;
+        box-shadow: 0 3px 0 #a3701a;
+        color: #4a2e0a;
+      }
+      .buy .en {
+        font-weight: 800;
+      }
+      #shop-sheet .buy .pt {
+        color: #6b4410;
+      }
+      .buy:active {
+        transform: translateY(2px);
+        box-shadow: 0 1px 0 #a3701a;
+      }
+      .buy:disabled {
+        background: #d8d0c2;
+        box-shadow: 0 3px 0 #a89e8a;
+        color: #7a705e;
+        cursor: default;
+        transform: none;
+      }
+      #shop-sheet .buy:disabled .pt {
+        color: #7a705e;
+      }
+      .owned-tag .en {
+        font-weight: 800;
+        color: #2f7a43;
       }
       /* One card per quest: name and status on top, the next step below. */
       #quests-rows {
@@ -291,6 +444,685 @@
         font-size: 15px;
       }
 
+      /* ---------- The lesson panel: the trail, a lesson, and the end of a lesson ---------- */
+      #lesson-sheet {
+        max-height: calc(100% - 24px);
+        overflow-y: auto;
+        width: min(520px, 92%);
+      }
+      #lesson-sheet [hidden] {
+        display: none !important;
+      }
+      #trail-view,
+      #lesson-view,
+      #finish-view,
+      #tired-view,
+      #song-tired-view {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 14px;
+        width: 100%;
+      }
+      #trail-title .en,
+      #finish-title .en,
+      #tired-title .en,
+      #song-tired-title .en,
+      #sleep-title .en {
+        font-size: 22px;
+        font-weight: 800;
+      }
+      #trail-xp {
+        padding: 4px 14px;
+        background: var(--paper-dark);
+        border-radius: 999px;
+      }
+      #trail-xp .en {
+        font-weight: 700;
+        color: #a3701a;
+      }
+      #trail-xp .pt {
+        font-size: 12px;
+      }
+      /* The winding path: a dotted line behind the round lesson buttons. */
+      #trail-path {
+        position: relative;
+        flex-shrink: 0;
+      }
+      #trail-path svg {
+        position: absolute;
+        inset: 0;
+      }
+      #trail-path path {
+        fill: none;
+        stroke: #d6c29b;
+        stroke-width: 10;
+        stroke-linecap: round;
+        stroke-dasharray: 2 18;
+      }
+      .trail-node {
+        position: absolute;
+        width: 68px;
+        height: 68px;
+        margin: -34px 0 0 -34px;
+        border-radius: 50%;
+        border: 4px solid;
+        font-size: 26px;
+        font-weight: 800;
+        color: #ffffff;
+        text-shadow: 0 2px 0 rgba(0, 0, 0, 0.25);
+        box-shadow: 0 6px 0 rgba(0, 0, 0, 0.22), inset 0 4px 0 rgba(255, 255, 255, 0.35);
+        transition: transform 0.08s;
+      }
+      .trail-node:not(:disabled):hover {
+        transform: scale(1.06);
+      }
+      .trail-node:not(:disabled):active {
+        transform: translateY(4px);
+        box-shadow: 0 2px 0 rgba(0, 0, 0, 0.22), inset 0 4px 0 rgba(255, 255, 255, 0.35);
+      }
+      .trail-node.done {
+        background: radial-gradient(circle at 35% 30%, #ffe08a, #e9a92c);
+        border-color: #b47a14;
+      }
+      .trail-node.next {
+        background: radial-gradient(circle at 35% 30%, #9be07a, #4fa83a);
+        border-color: #2f7a24;
+        animation: glow 1.6s ease-in-out infinite;
+      }
+      .trail-node.locked {
+        background: radial-gradient(circle at 35% 30%, #d8d0c2, #b3a993);
+        border-color: #8f8572;
+        cursor: default;
+        font-size: 22px;
+      }
+      @keyframes glow {
+        50% {
+          box-shadow:
+            0 6px 0 rgba(0, 0, 0, 0.22),
+            inset 0 4px 0 rgba(255, 255, 255, 0.35),
+            0 0 0 10px rgba(111, 196, 80, 0.3);
+        }
+      }
+      /* A unit's name on a wooden banner, above its lessons. */
+      .trail-unit {
+        position: absolute;
+        left: 50%;
+        transform: translate(-50%, -50%);
+        width: calc(100% - 40px);
+        padding: 6px 12px;
+        background: linear-gradient(180deg, #7a5233, var(--wood));
+        border: 2px solid var(--wood-light);
+        border-radius: 12px;
+        box-shadow: 0 4px 0 #2a1c12;
+        color: var(--paper);
+        text-align: center;
+      }
+      .trail-unit .en {
+        font-weight: 800;
+      }
+      #lesson-sheet .trail-unit .pt {
+        color: var(--gold);
+      }
+      .trail-unit.locked {
+        filter: grayscale(0.7);
+        opacity: 0.7;
+      }
+      .trail-label {
+        position: absolute;
+        transform: translateY(-50%);
+        text-align: left;
+        white-space: nowrap;
+      }
+      .trail-label .en {
+        font-weight: 700;
+      }
+      .trail-label.locked {
+        opacity: 0.55;
+      }
+      .trail-stars {
+        font-size: 18px;
+        letter-spacing: 2px;
+        color: #e9a92c;
+        text-shadow: 0 1px 0 #8a5a12;
+      }
+      /* A lesson: progress bar, question, 4 answers, then the feedback. */
+      #lesson-top {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        width: 100%;
+      }
+      #lesson-quit {
+        padding: 2px 10px;
+        background: transparent;
+        border: 2px solid #c9b48f;
+        border-radius: 10px;
+        color: var(--ink);
+      }
+      #lesson-quit .en {
+        font-size: 13px;
+        font-weight: 700;
+      }
+      #lesson-quit .pt {
+        font-size: 11px;
+      }
+      #lesson-progress {
+        flex: 1;
+        height: 16px;
+        background: #e2d3b3;
+        border-radius: 999px;
+        overflow: hidden;
+      }
+      #lesson-progress-fill {
+        height: 100%;
+        width: 0;
+        background: linear-gradient(180deg, #9be07a, #58b23f);
+        border-radius: 999px;
+        transition: width 0.35s;
+      }
+      /* The stars left in this lesson: every mistake breaks one (and they shake). */
+      #lesson-stars {
+        font-size: 24px;
+        letter-spacing: 2px;
+        color: #e9a92c;
+        text-shadow: 0 2px 0 #8a5a12;
+        white-space: nowrap;
+      }
+      #lesson-stars.shake {
+        animation: shake 0.45s ease-in-out;
+      }
+      @keyframes shake {
+        20% {
+          transform: translateX(-5px) rotate(-6deg);
+        }
+        40% {
+          transform: translateX(5px) rotate(6deg);
+        }
+        60% {
+          transform: translateX(-3px);
+        }
+        80% {
+          transform: translateX(3px);
+        }
+      }
+      /* Too tired: a sleepy face and the way to the Dormitory. */
+      .tired-face {
+        font-size: 54px;
+        animation: pop 0.5s ease-out;
+      }
+      .tired-help {
+        max-width: 340px;
+      }
+      #lesson-instruction .en {
+        font-weight: 700;
+      }
+      #lesson-prompt {
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
+        min-height: 92px; /* room for the translation, so nothing jumps after answering */
+        min-width: 200px;
+        padding: 14px 26px;
+        background: #ffffff;
+        border: 3px solid #e2d3b3;
+        border-radius: 16px;
+      }
+      #lesson-prompt .word {
+        font-size: 30px;
+        font-weight: 800;
+      }
+      #lesson-prompt .translation,
+      .option .translation {
+        color: var(--pt-on-paper);
+        font-size: 15px;
+      }
+      #lesson-options {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 12px;
+        width: 100%;
+      }
+      .option {
+        display: flex;
+        align-items: center;
+        min-height: 78px; /* room for the translation, so nothing jumps after answering */
+        padding: 10px;
+        background: #ffffff;
+        border: 3px solid #d9c7a4;
+        border-radius: 14px;
+        box-shadow: 0 4px 0 #d9c7a4;
+        color: var(--ink);
+        transition: transform 0.08s;
+      }
+      .option .word {
+        font-size: 19px;
+        font-weight: 700;
+      }
+      .option > div {
+        flex: 1;
+        margin-right: 14px; /* balances the number on the left */
+      }
+      .option .key {
+        align-self: flex-start;
+        width: 14px;
+        font-size: 12px;
+        color: #b09a74;
+      }
+      .option:not(:disabled):hover {
+        background: #fffaf0;
+        border-color: #e0a63a;
+      }
+      .option:not(:disabled):active {
+        transform: translateY(3px);
+        box-shadow: 0 1px 0 #d9c7a4;
+      }
+      .option:disabled {
+        cursor: default;
+      }
+      .option.chosen {
+        border-color: #e0a63a;
+      }
+      .option.right {
+        background: #e4f6d6;
+        border-color: #58b23f;
+        box-shadow: 0 4px 0 #58b23f;
+      }
+      .option.wrong {
+        background: #fde2dc;
+        border-color: #d8574a;
+        box-shadow: 0 4px 0 #d8574a;
+      }
+      .option.faded {
+        opacity: 0.6;
+      }
+      #lesson-feedback {
+        width: 100%;
+        min-height: 54px;
+        padding: 8px 14px;
+        border-radius: 12px;
+      }
+      #lesson-feedback.right {
+        background: #e4f6d6;
+      }
+      #lesson-feedback.wrong {
+        background: #fde2dc;
+      }
+      #lesson-feedback .en {
+        font-weight: 800;
+        font-size: 18px;
+      }
+      #lesson-feedback.right .en {
+        color: #2f7a24;
+      }
+      #lesson-feedback.wrong .en {
+        color: #b23a2e;
+      }
+      #lesson-continue,
+      #finish-continue {
+        min-width: 180px;
+        padding: 8px 20px;
+        background: linear-gradient(180deg, #6fc450, #4fa83a);
+        border: 0;
+        border-radius: 14px;
+        box-shadow: 0 5px 0 #2f7a24;
+        color: #ffffff;
+      }
+      #lesson-continue .en,
+      #finish-continue .en {
+        font-weight: 800;
+      }
+      #lesson-sheet #lesson-continue .pt,
+      #lesson-sheet #finish-continue .pt {
+        color: #f4ffe8;
+      }
+      #lesson-continue:active,
+      #finish-continue:active {
+        transform: translateY(3px);
+        box-shadow: 0 2px 0 #2f7a24;
+      }
+      #lesson-continue:disabled {
+        visibility: hidden;
+      }
+      #finish-stars {
+        font-size: 54px;
+        letter-spacing: 8px;
+        color: #e9a92c;
+        text-shadow: 0 3px 0 #8a5a12;
+        animation: pop 0.5s ease-out;
+      }
+      #finish-xp .en {
+        font-size: 22px;
+        font-weight: 800;
+        color: #a3701a;
+      }
+      @keyframes pop {
+        from {
+          transform: scale(0.4);
+          opacity: 0;
+        }
+        70% {
+          transform: scale(1.15);
+        }
+      }
+      #lesson-sheet #trail-close .pt {
+        color: var(--gold);
+      }
+
+      /* ---------- The account panel: username, password, and the buttons ---------- */
+      #account-sheet {
+        width: min(360px, calc(100% - 24px));
+        max-height: calc(100% - 24px);
+        overflow-y: auto;
+      }
+      #account-guest,
+      #account-member {
+        display: flex;
+        flex-direction: column;
+        align-items: stretch;
+        gap: 12px;
+        width: 100%;
+      }
+      #account-guest[hidden],
+      #account-member[hidden] {
+        display: none;
+      }
+      .account-field {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+        text-align: left;
+      }
+      .account-field input {
+        padding: 8px 12px;
+        background: #fffaf0;
+        color: var(--ink);
+        border: 3px solid var(--wood-light);
+        border-radius: 12px;
+        font-size: 16px;
+      }
+      .account-field input:focus {
+        outline: none;
+        border-color: #e0a63a;
+        box-shadow: 0 0 0 3px rgba(224, 166, 58, 0.35);
+      }
+      #account-error {
+        padding: 6px 10px;
+        background: #ffe1d6;
+        border: 2px solid #d0603a;
+        border-radius: 10px;
+      }
+      #account-help .en,
+      #account-have .en,
+      #account-note .en {
+        font-size: 14px;
+      }
+      #account-help .pt,
+      #account-have .pt,
+      #account-note .pt {
+        font-size: 13px;
+      }
+      #account-sheet button:disabled {
+        opacity: 0.6;
+        cursor: wait;
+      }
+
+      /* ---------- The Listening Room: the song list, a song, and the end ---------- */
+      #listen-sheet {
+        width: min(560px, 92%);
+        max-height: calc(100% - 24px);
+        overflow-y: auto;
+      }
+      #listen-sheet [hidden] {
+        display: none !important;
+      }
+      #songs-view,
+      #song-view,
+      #song-finish-view {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 14px;
+        width: 100%;
+      }
+      #songs-title .en,
+      #song-title .en,
+      #song-finish-title .en {
+        font-size: 22px;
+        font-weight: 800;
+      }
+      #song-list {
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+        width: 100%;
+      }
+      .song-card {
+        display: flex;
+        align-items: center;
+        gap: 14px;
+        padding: 10px 14px;
+        background: var(--paper-dark);
+        border-radius: 14px;
+        text-align: left;
+      }
+      .song-card .song-name {
+        flex: 1;
+      }
+      .song-card .song-name .en {
+        font-weight: 800;
+      }
+      .song-level {
+        padding: 2px 10px;
+        border-radius: 999px;
+        background: #3d2f5c;
+        color: #ffffff;
+        font-size: 13px;
+      }
+      #listen-sheet .song-level .pt {
+        color: #ffd27a;
+        font-size: 11px;
+      }
+      .song-stars {
+        min-width: 64px;
+        font-size: 18px;
+        letter-spacing: 2px;
+        color: #e9a92c;
+        text-shadow: 0 1px 0 #8a5a12;
+      }
+      .green-button {
+        min-width: 120px;
+        padding: 8px 18px;
+        background: linear-gradient(180deg, #6fc450, #4fa83a);
+        border: 0;
+        border-radius: 14px;
+        box-shadow: 0 5px 0 #2f7a24;
+        color: #ffffff;
+      }
+      .green-button .en {
+        font-weight: 800;
+      }
+      #listen-sheet .green-button .pt,
+      #lesson-sheet .green-button .pt,
+      #sleep-sheet .green-button .pt,
+      #sleeping-screen .green-button .pt {
+        color: #f4ffe8;
+      }
+      .green-button:active {
+        transform: translateY(3px);
+        box-shadow: 0 2px 0 #2f7a24;
+      }
+      /* The sleep dialog: Sleep or Not now. */
+      #sleep-sheet {
+        max-width: 380px;
+      }
+      #sleep-buttons {
+        display: flex;
+        gap: 14px;
+      }
+      /* The sleeping screen: night over the map until you wake up. */
+      #sleeping-screen {
+        position: absolute;
+        inset: 0;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 16px;
+        background: linear-gradient(180deg, #141a3a, #2a2350);
+        color: #e8e6ff;
+        text-align: center;
+      }
+      #sleeping-screen[hidden] {
+        display: none;
+      }
+      #sleeping-screen .pt {
+        color: #b9b4e6;
+      }
+      #sleeping-zzz {
+        font-size: 48px;
+        font-weight: 800;
+        color: #c9c2ff;
+        animation: drift 2.4s ease-in-out infinite;
+      }
+      @keyframes drift {
+        0%,
+        100% {
+          transform: translateY(0);
+          opacity: 0.6;
+        }
+        50% {
+          transform: translateY(-10px);
+          opacity: 1;
+        }
+      }
+      #sleeping-title .en {
+        font-size: 24px;
+        font-weight: 800;
+      }
+      #sleeping-meter {
+        width: 260px;
+        height: 14px;
+        background: rgba(255, 255, 255, 0.15);
+        border-radius: 7px;
+        overflow: hidden;
+      }
+      #sleeping-fill {
+        height: 100%;
+        width: 0%;
+        background: #8fa8ff;
+        transition: width 0.5s;
+      }
+      .plain-button {
+        padding: 4px 14px;
+        background: transparent;
+        border: 2px solid #c9b48f;
+        border-radius: 12px;
+        color: var(--ink);
+      }
+      .plain-button .en {
+        font-size: 14px;
+        font-weight: 700;
+      }
+      .plain-button .pt {
+        font-size: 12px;
+      }
+      #song-top {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        width: 100%;
+      }
+      #song-top #song-title {
+        flex: 1;
+      }
+      #song-score .en {
+        font-weight: 700;
+        color: #a3701a;
+      }
+      #song-note .en {
+        font-size: 13px;
+      }
+      #song-note .pt {
+        font-size: 12px;
+      }
+      /* The lyrics: the line before (faded), the line now (big), its translation. */
+      #song-lyrics {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        width: 100%;
+        padding: 16px;
+        background: #2c2145;
+        border-radius: 14px;
+        color: #f7ecd4;
+      }
+      #song-before {
+        min-height: 20px;
+        font-size: 15px;
+        opacity: 0.5;
+      }
+      #song-now {
+        min-height: 30px;
+        font-size: 22px;
+        font-weight: 700;
+        line-height: 1.6;
+      }
+      #listen-sheet #song-pt {
+        min-height: 18px;
+        font-size: 15px;
+        color: #ffd27a;
+      }
+      #song-now input {
+        width: 7.5em;
+        padding: 2px 8px;
+        border: 0;
+        border-bottom: 3px solid #ffd27a;
+        border-radius: 6px;
+        background: #fff8e6;
+        color: var(--ink);
+        font: inherit;
+        font-size: 19px;
+        text-align: center;
+      }
+      #song-now input:focus {
+        outline: 3px solid rgba(255, 210, 122, 0.6);
+      }
+      #song-now .gap-right {
+        color: #9be07a;
+        text-decoration: underline;
+      }
+      #song-now .gap-wrong {
+        color: #ff8f7a;
+        text-decoration: line-through;
+      }
+      #song-now .gap-answer {
+        color: #9be07a;
+        margin-left: 4px;
+      }
+      #song-buttons {
+        display: flex;
+        gap: 12px;
+        align-items: center;
+      }
+      #song-finish-stars {
+        font-size: 54px;
+        letter-spacing: 8px;
+        color: #e9a92c;
+        text-shadow: 0 3px 0 #8a5a12;
+        animation: pop 0.5s ease-out;
+      }
+      #song-finish-gold .en {
+        font-size: 22px;
+        font-weight: 800;
+        color: #a3701a;
+      }
+      #timing-box textarea {
+        width: 100%;
+        height: 70px;
+        font-family: monospace;
+      }
+
       /* ---------- Under the map: sleep points, the typing field, and the Quests and Sound buttons ---------- */
       #bottom {
         display: flex;
@@ -330,6 +1162,22 @@
       }
       #sleep-fill.low {
         background: linear-gradient(90deg, #a35ad6, #c77dff);
+      }
+      /* XP and gold from lessons. */
+      #xp,
+      #gold {
+        min-width: 90px;
+      }
+      #xp .en,
+      #gold .en {
+        font-size: 15px;
+        font-weight: 700;
+        color: var(--gold);
+      }
+      #xp .pt,
+      #gold .pt {
+        font-size: 13px;
+        color: #d9c7a6;
       }
       /* The typing field: a note on cream paper. */
       #chat-form {
@@ -384,8 +1232,11 @@
               <div class="column">
                 <div class="section-title" id="colors-section"></div>
                 <div id="color-rows"></div>
+                <div class="section-title" id="addon-section"></div>
+                <div class="cards" id="addon-options"></div>
               </div>
             </div>
+            <div id="outfit-hint"></div>
             <button id="outfit-close" type="button"></button>
           </div>
         </div>
@@ -396,6 +1247,137 @@
             <button id="quests-close" type="button"></button>
           </div>
         </div>
+        <div id="shop-panel" hidden>
+          <div id="shop-sheet">
+            <div id="shop-title"></div>
+            <div id="shop-gold"></div>
+            <div id="shop-sections"></div>
+            <button id="shop-close" type="button"></button>
+          </div>
+        </div>
+        <div id="sleep-panel" hidden>
+          <div id="sleep-sheet">
+            <div id="sleep-title"></div>
+            <div id="sleep-help"></div>
+            <div id="sleep-buttons">
+              <button id="sleep-yes" class="green-button" type="button"></button>
+              <button id="sleep-no" class="plain-button" type="button"></button>
+            </div>
+          </div>
+        </div>
+        <div id="sleeping-screen" hidden>
+          <div id="sleeping-zzz">z Z z</div>
+          <div id="sleeping-title"></div>
+          <div id="sleeping-meter"><div id="sleeping-fill"></div></div>
+          <div id="sleeping-energy"></div>
+          <div id="sleeping-full"></div>
+          <button id="sleeping-wake" class="green-button" type="button"></button>
+        </div>
+        <div id="account-panel" hidden>
+          <form id="account-sheet">
+            <div id="account-title"></div>
+            <div id="account-guest">
+              <div id="account-help"></div>
+              <label class="account-field">
+                <div id="username-label"></div>
+                <input id="account-username" type="text" maxlength="16" autocomplete="username" spellcheck="false" />
+              </label>
+              <label class="account-field">
+                <div id="password-label"></div>
+                <input id="account-password" type="password" maxlength="100" autocomplete="current-password" />
+              </label>
+              <div id="account-error" hidden></div>
+              <button id="account-create" type="button"></button>
+              <div id="account-have"></div>
+              <button id="account-login" type="button"></button>
+              <div id="account-note"></div>
+            </div>
+            <div id="account-member" hidden>
+              <div id="account-status"></div>
+              <button id="account-logout" type="button"></button>
+            </div>
+            <button id="account-close" type="button"></button>
+          </form>
+        </div>
+        <div id="listen-panel" hidden>
+          <div id="listen-sheet">
+            <div id="songs-view">
+              <div id="songs-title"></div>
+              <div id="song-list"></div>
+              <button id="songs-close" class="plain-button" type="button"></button>
+            </div>
+            <div id="song-view" hidden>
+              <div id="song-top">
+                <button id="song-stop" class="plain-button" type="button"></button>
+                <div id="song-title"></div>
+                <div id="song-score"></div>
+              </div>
+              <div id="song-note"></div>
+              <div id="song-lyrics">
+                <div id="song-before"></div>
+                <div id="song-now"></div>
+                <div id="song-pt"></div>
+              </div>
+              <div id="song-buttons">
+                <button id="song-replay" class="plain-button" type="button"></button>
+                <button id="song-check" class="green-button" type="button"></button>
+                <button id="song-continue" class="green-button" type="button"></button>
+              </div>
+              <div id="timing-box" hidden>
+                <div id="timing-help"></div>
+                <textarea id="timing-output" readonly></textarea>
+              </div>
+            </div>
+            <div id="song-finish-view" hidden>
+              <div id="song-finish-title"></div>
+              <div id="song-finish-stars"></div>
+              <div id="song-finish-score"></div>
+              <div id="song-finish-gold"></div>
+              <button id="song-finish-back" class="green-button" type="button"></button>
+            </div>
+            <div id="song-tired-view" hidden>
+              <div id="song-tired-title"></div>
+              <div class="tired-face">😴</div>
+              <div id="song-tired-help" class="tired-help"></div>
+              <button id="song-tired-back" class="green-button" type="button"></button>
+            </div>
+          </div>
+        </div>
+        <div id="lesson-panel" hidden>
+          <div id="lesson-sheet">
+            <div id="trail-view">
+              <div id="trail-title"></div>
+              <div id="trail-xp"></div>
+              <div id="trail-path"></div>
+              <button id="trail-close" type="button"></button>
+            </div>
+            <div id="lesson-view" hidden>
+              <div id="lesson-top">
+                <button id="lesson-quit" type="button"></button>
+                <div id="lesson-progress"><div id="lesson-progress-fill"></div></div>
+                <div id="lesson-stars"></div>
+              </div>
+              <div id="lesson-instruction"></div>
+              <div id="lesson-prompt"></div>
+              <div id="lesson-options"></div>
+              <div id="lesson-feedback"></div>
+              <button id="lesson-continue" type="button"></button>
+            </div>
+            <div id="finish-view" hidden>
+              <div id="finish-title"></div>
+              <div id="finish-stars"></div>
+              <div id="finish-best"></div>
+              <div id="finish-xp"></div>
+              <button id="finish-continue" type="button"></button>
+            </div>
+            <div id="tired-view" hidden>
+              <div id="tired-title"></div>
+              <div class="tired-face">😴</div>
+              <div id="tired-help" class="tired-help"></div>
+              <button id="tired-back" class="green-button" type="button"></button>
+            </div>
+          </div>
+        </div>
       </div>
       <div id="bottom">
         <div id="toolbar">
@@ -403,10 +1385,14 @@
             <div id="sleep-text"></div>
             <div id="sleep-meter"><div id="sleep-fill"></div></div>
           </div>
+          <div id="xp"></div>
+          <div id="gold"></div>
           <form id="chat-form">
             <input id="chat-input" type="text" maxlength="100" autocomplete="off" />
           </form>
           <button id="quests-button" type="button"></button>
+          <button id="shop-button" type="button"></button>
+          <button id="account-button" type="button"></button>
           <button id="music-button" type="button" aria-pressed="true"></button>
         </div>
         <div id="chat-hint"></div>

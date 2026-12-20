@@ -1,7 +1,7 @@
-// Pathfinding: which way should a creature step to reach its goal?
+// Pathfinding: which way should a student step to reach the tile they clicked?
 //
 // We use "breadth-first search". Picture water flooding out from the
-// creature's tile, one tile further each round, flowing around walls and
+// student's tile, one tile further each round, flowing around walls and
 // blocked tiles. The first time the water touches a goal tile, it has
 // travelled the shortest way there. We remember which first step each bit
 // of water took, so we can return that first step.
@@ -14,7 +14,7 @@ const DIRECTIONS = Object.keys(STEPS) as Direction[];
 // Returns the first step of the shortest path from `from` to any tile where
 // isGoal(tile) is true, or null if `from` is already a goal or no goal can
 // be reached. Walls are always avoided; isBlocked(tile) adds more tiles to
-// avoid (for example the protection zone and other characters).
+// avoid (for example where an NPC stands).
 export function findNextStep(
   map: TileMap,
   from: Position,

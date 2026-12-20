@@ -1,6 +1,20 @@
 import { describe, expect, it } from "vitest";
-import { Game, START_POSITION, isDirection, type GameOptions } from "./game";
-import type { TileMap } from "./map";
+import { Game, isDirection, type GameOptions } from "./game";
+import { BED, JUKEBOX, LESSON_BOARD, type TileMap } from "./map";
+import { findNpc, type NpcInfo } from "./npcs";
+import { FULL_SLEEP_MS, MISTAKE_COST } from "./sleep";
+import { LESSON_XP } from "./lessons";
+import { SONG_XP, findSong, splitLine } from "./songs";
+import type { Position } from "./movement";
+import { MIN_STEP_GAP_MS, STEP_MS } from "./movement";
+
+// Steps need a time (the server refuses steps that come too fast).
+// Each call is one full step later than the last, so tests never walk too fast.
+let stepClock = 0;
+function nextStep(): number {
+  stepClock += STEP_MS;
+  return stepClock;
+}
 
 // ---------- A tiny map for joining, leaving, moving and chat ----------
 
@@ -16,20 +30,19 @@ const testMap: TileMap = [
 // random() always 0 means: first name syllables ("Tavo" + "rin").
 const alwaysFirst = () => 0;
 
-// These tests use small maps instead of the village: characters start at (1,1),
-// and the creature's hunting zone covers the whole small map.
+// These tests use small maps instead of the university: students start at
+// (1,1), and there are no NPCs unless a test adds some.
 const SMALL_WORLD: GameOptions = {
   start: { x: 1, y: 1 },
-  huntingZone: { minX: 0, minY: 0, maxX: 99, maxY: 99 },
+  npcs: [],
 };
 
-// The monster sits at (2,2), out of the way of these tests.
 function newGame() {
-  return new Game({ ...SMALL_WORLD, map: testMap, random: alwaysFirst, monsterSpawn: { x: 2, y: 2 } });
+  return new Game({ ...SMALL_WORLD, map: testMap, random: alwaysFirst });
 }
 
 describe("joining", () => {
-  it("gives a new player a name, the Traveler outfit in the default colors, a cat, 100 hitpoints and the start position, looking down", () => {
+  it("gives a new player a name, the Traveler outfit in the default colors, a cat, 100 sleep points, no quests, no XP and the start position, looking down", () => {
     const game = newGame();
     expect(game.addPlayer("a")).toEqual({
       id: "a",
@@ -40,8 +53,15 @@ describe("joining", () => {
       facing: "down",
       x: 1,
       y: 1,
-      health: 100,
-      maxHealth: 100,
+      sleep: 100,
+      maxSleep: 100,
+      quests: {},
+      xp: 0,
+      lessons: {},
+      gold: 0,
+      owned: [],
+      addon: "none",
+      songs: {},
     });
   });
 
@@ -57,7 +77,6 @@ describe("joining", () => {
       ...SMALL_WORLD,
       map: testMap,
       random: () => 0.999,
-      monsterSpawn: { x: 2, y: 2 },
     });
     const player = game.addPlayer("a");
     expect(player.name).toBe("Torka");
@@ -67,13 +86,55 @@ describe("joining", () => {
     const game = newGame();
     const returned = game.addPlayer("a");
     returned.x = 99;
-    game.getPlayers()[0].health = 1;
+    game.getPlayers()[0].sleep = 1;
+    game.getPlayer("a")!.quests["first-class"] = "done";
+    game.getPlayer("a")!.lessons.greetings = 3;
     game.getPlayer("a")!.name = "Hacker";
     game.getPlayer("a")!.colors.head = "pink";
     game.getPlayers()[0].colors.boots = "red";
-    expect(game.getPlayer("a")).toMatchObject({ name: "Tavorin", x: 1, y: 1, health: 100 });
+    expect(game.getPlayer("a")).toMatchObject({ name: "Tavorin", x: 1, y: 1, sleep: 100, quests: {}, lessons: {} });
     expect(game.getPlayer("a")?.colors).toMatchObject({ head: "green", boots: "brown" });
     expect(game.addPlayer("b")).toMatchObject({ x: 1, y: 1 }); // the start tile did not change
+  });
+});
+
+describe("coming back with a save", () => {
+  const save = {
+    name: "Mirasa",
+    outfit: "guard",
+    colors: { head: "red", body: "black", legs: "gray", boots: "pink" },
+    pet: "dog",
+    x: 2,
+    y: 2,
+    sleep: 40,
+    quests: { "first-class": 2 },
+    xp: 30,
+    lessons: { greetings: 2, people: 3 },
+    gold: 25,
+    owned: ["glasses"],
+    addon: "glasses",
+    songs: { "good-morning-sun": 2 },
+  };
+
+  it("brings back the name, looks, place, sleep points, quests, XP, lesson stars, gold and bought items, looking down", () => {
+    const game = newGame();
+    expect(game.addPlayer("a", save)).toEqual({
+      id: "a",
+      ...save,
+      facing: "down",
+      maxSleep: 100,
+    });
+  });
+
+  it("checks the save: a place that is a wall now means the start", () => {
+    const game = newGame();
+    const player = game.addPlayer("a", { ...save, x: 0, y: 0 });
+    expect(player).toMatchObject({ x: 1, y: 1, name: "Mirasa" });
+  });
+
+  it("checks the save: an outfit that does not exist means the Traveler", () => {
+    const game = newGame();
+    expect(game.addPlayer("a", { ...save, outfit: "wizard" }).outfit).toBe("traveler");
   });
 });
 
@@ -105,7 +166,7 @@ describe("leaving", () => {
     const game = newGame();
     game.addPlayer("a");
     game.removePlayer("a");
-    expect(game.handleMove("a", "down")).toBeUndefined();
+    expect(game.handleMove("a", "down", nextStep())).toBeUndefined();
   });
 });
 
@@ -113,7 +174,7 @@ describe("moving", () => {
   it("moves a player when the tile is free", () => {
     const game = newGame();
     game.addPlayer("a");
-    const result = game.handleMove("a", "down");
+    const result = game.handleMove("a", "down", nextStep());
     expect(result?.moved).toBe(true);
     expect(result?.player).toMatchObject({ x: 1, y: 2 });
     expect(game.getPlayer("a")).toMatchObject({ x: 1, y: 2 });
@@ -122,7 +183,7 @@ describe("moving", () => {
   it("reports 'not moved' when a wall is in the way", () => {
     const game = newGame();
     game.addPlayer("a");
-    const result = game.handleMove("a", "right");
+    const result = game.handleMove("a", "right", nextStep());
     expect(result?.moved).toBe(false);
     expect(game.getPlayer("a")).toMatchObject({ x: 1, y: 1 });
   });
@@ -131,20 +192,20 @@ describe("moving", () => {
     const game = newGame();
     game.addPlayer("a");
     for (const bad of ["jump", "", 42, null, undefined, { x: 5 }, ["down"]]) {
-      expect(game.handleMove("a", bad)).toBeUndefined();
+      expect(game.handleMove("a", bad, nextStep())).toBeUndefined();
     }
     expect(game.getPlayer("a")).toMatchObject({ x: 1, y: 1 });
   });
 
   it("ignores moves from unknown players", () => {
     const game = newGame();
-    expect(game.handleMove("nobody", "down")).toBeUndefined();
+    expect(game.handleMove("nobody", "down", nextStep())).toBeUndefined();
   });
 
   it("turns the player toward the key pressed", () => {
     const game = newGame();
     game.addPlayer("a");
-    const result = game.handleMove("a", "down");
+    const result = game.handleMove("a", "down", nextStep());
     expect(result).toMatchObject({ moved: true, turned: false }); // already looking down
     expect(game.getPlayer("a")?.facing).toBe("down");
   });
@@ -152,7 +213,7 @@ describe("moving", () => {
   it("turns the player even when a wall is in the way", () => {
     const game = newGame();
     game.addPlayer("a");
-    const result = game.handleMove("a", "right"); // wall at (2,1)
+    const result = game.handleMove("a", "right", nextStep()); // wall at (2,1)
     expect(result).toMatchObject({ moved: false, turned: true });
     expect(game.getPlayer("a")).toMatchObject({ x: 1, y: 1, facing: "right" });
   });
@@ -160,15 +221,15 @@ describe("moving", () => {
   it("does not report a turn when facing the same way again", () => {
     const game = newGame();
     game.addPlayer("a");
-    game.handleMove("a", "right");
-    expect(game.handleMove("a", "right")).toMatchObject({ moved: false, turned: false });
+    game.handleMove("a", "right", nextStep());
+    expect(game.handleMove("a", "right", nextStep())).toMatchObject({ moved: false, turned: false });
   });
 
   it("keeps each player's position separate", () => {
     const game = newGame();
     game.addPlayer("a");
     game.addPlayer("b");
-    game.handleMove("a", "down");
+    game.handleMove("a", "down", nextStep());
     expect(game.getPlayer("a")).toMatchObject({ x: 1, y: 2 });
     expect(game.getPlayer("b")).toMatchObject({ x: 1, y: 1 });
   });
@@ -309,7 +370,7 @@ describe("choosing a pet", () => {
     expect(game.handlePet("a", "cat")).toBeUndefined();
   });
 
-  it("is only for looks: a pet changes nothing about fighting or health", () => {
+  it("is only for looks: a pet changes nothing else", () => {
     const game = newGame();
     game.addPlayer("a");
     const before = game.getPlayer("a")!;
@@ -324,10 +385,10 @@ describe("choosing a pet", () => {
 });
 
 describe("chatting", () => {
-  it("sends a player's message with only their name and the text", () => {
+  it("sends a player's message with who said it, their name and the text", () => {
     const game = newGame();
     game.addPlayer("a");
-    expect(game.handleChat("a", "  hello  ")).toEqual({ name: "Tavorin", text: "hello" });
+    expect(game.handleChat("a", "  hello  ")).toEqual({ from: "a", name: "Tavorin", text: "hello" });
   });
 
   it("rejects a message over the 100 character limit", () => {
@@ -349,516 +410,36 @@ describe("chatting", () => {
     expect(game.handleChat("a", "hello")).toBeUndefined();
   });
 });
-
-// ---------- An open room for fighting, healing and the protection zone ----------
-
-// Players start at (1,1). In this room the protection zone is just that
-// start tile, so one step to the right, to (2,1), leaves the zone.
-// prettier-ignore
-const roomMap: TileMap = [
-  [1,1,1,1,1,1,1],
-  [1,0,0,0,0,0,1],
-  [1,0,0,0,0,0,1],
-  [1,0,0,0,0,0,1],
-  [1,1,1,1,1,1,1],
-];
-const roomZone = { minX: 1, minY: 1, maxX: 1, maxY: 1 };
-
-// random() decides names, monster steps and damage. Some handy values:
-//   STAY: the monster stands still; characters hit for 30, creatures for 15
-//   LOW:  characters and creatures hit for 1 (and the monster would step up)
-//   LEFT / RIGHT: the monster steps that way
-const STAY = () => 0.99;
-const LOW = () => 0;
-const LEFT = () => 0.4;
-const RIGHT = () => 0.6;
-
-const MONSTER = "monster-1";
-
-// By default the monster is at (3,1): next to (2,1), one step out of the zone.
-function roomGame(options: GameOptions = {}) {
-  return new Game({
-    ...SMALL_WORLD,
-    map: roomMap,
-    protectionZone: roomZone,
-    random: STAY,
-    monsterSpawn: { x: 3, y: 1 },
-    ...options,
-  });
-}
-
-// Add a player and step them out of the zone to (2,1).
-function addPlayerOutside(game: Game, id: string) {
-  game.addPlayer(id);
-  game.handleMove(id, "right");
-}
-
-describe("the protection zone", () => {
-  it("is where the game says it is", () => {
-    const game = roomGame();
-    expect(game.isInProtectionZone({ x: 1, y: 1 })).toBe(true);
-    expect(game.isInProtectionZone({ x: 2, y: 1 })).toBe(false);
-  });
-
-  it("in the real game, is the inside of the depot, where characters start", () => {
-    const game = new Game();
-    expect(game.addPlayer("a")).toMatchObject(START_POSITION);
-    expect(game.isInProtectionZone(START_POSITION)).toBe(true);
-    expect(game.isInProtectionZone({ x: 2, y: 2 })).toBe(true); // top-left of the depot floor
-    expect(game.isInProtectionZone({ x: 6, y: 5 })).toBe(true); // bottom-right
-    expect(game.isInProtectionZone({ x: 4, y: 6 })).toBe(false); // the depot door
-    expect(game.isInProtectionZone({ x: 4, y: 7 })).toBe(false); // the road outside
-  });
-});
-
-describe("the hunting zone", () => {
-  // A room split by a fence-like wall at x = 3, with a gate at (3,2).
-  // The hunting zone is the right side, x 4 to 6. Characters start left, at (1,2).
-  // prettier-ignore
-  const fencedMap: TileMap = [
-    [1,1,1,1,1,1,1,1],
-    [1,0,0,1,0,0,0,1],
-    [1,0,0,0,0,0,0,1],
-    [1,0,0,1,0,0,0,1],
-    [1,1,1,1,1,1,1,1],
-  ];
-  const fenced = (options: GameOptions = {}) =>
-    new Game({
-      map: fencedMap,
-      start: { x: 1, y: 2 },
-      protectionZone: { minX: 1, minY: 1, maxX: 1, maxY: 1 }, // out of the way
-      huntingZone: { minX: 4, minY: 1, maxX: 6, maxY: 3 },
-      random: LEFT,
-      ...options,
-    });
-
-  it("the creature never wanders out of it", () => {
-    const game = fenced({ monsterSpawn: { x: 4, y: 2 } }); // at the edge, wants to step left
-    for (let now = 1000; now <= 10_000; now += 1000) {
-      game.update(now);
-      expect(game.isInHuntingZone(game.getMonster())).toBe(true);
-    }
-    expect(game.getMonster()).toMatchObject({ x: 4, y: 2 });
-  });
-
-  it("the creature does not chase characters outside it", () => {
-    const game = fenced({ random: RIGHT, monsterSpawn: { x: 5, y: 2 } });
-    game.addPlayer("a"); // at (1,2), in the village, 4 steps away
-    game.update(1000);
-    expect(game.getMonster()).toMatchObject({ x: 6, y: 2 }); // wandered right, did not chase left
-  });
-
-  it("the creature chases characters inside it, but stops at its edge", () => {
-    const game = fenced({ monsterSpawn: { x: 6, y: 1 } });
+describe("walking speed", () => {
+  it("refuses a step that comes too soon after the last one", () => {
+    const game = newGame();
     game.addPlayer("a");
-    game.handleMove("a", "right");
-    game.handleMove("a", "right");
-    game.handleMove("a", "right"); // at (4,2), just inside
-    game.update(1000);
-    expect(game.getMonster()).toMatchObject({ x: 6, y: 2 }); // one step closer, toward (5,2)
-
-    game.handleMove("a", "left"); // back to the gate (3,2), outside the hunting zone
-    game.handleMove("a", "left"); // (2,2), in the village
-    for (let now = 1500; now <= 6000; now += 500) {
-      game.update(now);
-      expect(game.isInHuntingZone(game.getMonster())).toBe(true);
-    }
+    expect(game.handleMove("a", "down", 1000)?.moved).toBe(true);
+    expect(game.handleMove("a", "up", 1000 + MIN_STEP_GAP_MS - 1)).toBeUndefined();
+    expect(game.getPlayer("a")).toMatchObject({ x: 1, y: 2 });
   });
 
-  it("the creature can still hit a character standing right next to it at the gate", () => {
-    const game = fenced({ random: STAY, monsterSpawn: { x: 4, y: 2 } });
+  it("allows the next step after the gap, with leeway for internet delays", () => {
+    const game = newGame();
     game.addPlayer("a");
-    game.handleMove("a", "right");
-    game.handleMove("a", "right"); // at the gate (3,2), next to the creature at (4,2)
-    game.update(0);
-    expect(game.getPlayer("a")?.health).toBe(85);
-  });
-});
-
-describe("characters attacking a creature", () => {
-  it("hit for a random 1 to 30 damage", () => {
-    const strong = roomGame({ random: STAY });
-    addPlayerOutside(strong, "a");
-    expect(strong.handleAttack("a", MONSTER, 1000)?.health).toBe(50 - 30);
-
-    const weak = roomGame({ random: LOW });
-    addPlayerOutside(weak, "a");
-    expect(weak.handleAttack("a", MONSTER, 1000)?.health).toBe(50 - 1);
+    game.handleMove("a", "down", 1000);
+    expect(game.handleMove("a", "up", 1000 + MIN_STEP_GAP_MS)?.moved).toBe(true);
+    expect(MIN_STEP_GAP_MS).toBeLessThan(STEP_MS);
   });
 
-  it("must name the right creature", () => {
-    const game = roomGame();
-    addPlayerOutside(game, "a");
-    for (const bad of ["monster-2", "", 42, null, undefined, { id: MONSTER }]) {
-      expect(game.handleAttack("a", bad, 1000)).toBeUndefined();
-    }
-    expect(game.getMonster().health).toBe(50);
+  it("walks 4 tiles a second", () => {
+    expect(1000 / STEP_MS).toBe(4);
   });
 
-  it("cannot hit a creature that is far away", () => {
-    const game = roomGame({ monsterSpawn: { x: 5, y: 3 } });
-    addPlayerOutside(game, "a");
-    expect(game.handleAttack("a", MONSTER, 1000)).toBeUndefined();
-  });
-
-  it("cannot hit a creature that is only diagonal", () => {
-    const game = roomGame({ monsterSpawn: { x: 3, y: 2 } });
-    addPlayerOutside(game, "a"); // at (2,1)
-    expect(game.handleAttack("a", MONSTER, 1000)).toBeUndefined();
-  });
-
-  it("cannot attack from inside the protection zone", () => {
-    const game = roomGame({ monsterSpawn: { x: 2, y: 1 } }); // right next to the zone
-    game.addPlayer("a"); // stays in the zone at (1,1)
-    expect(game.handleAttack("a", MONSTER, 1000)).toBeUndefined();
-    expect(game.getMonster().health).toBe(50);
-  });
-
-  it("can attack only once every half second", () => {
-    const game = roomGame({ random: LOW });
-    addPlayerOutside(game, "a");
-    expect(game.handleAttack("a", MONSTER, 1000)?.health).toBe(49);
-    expect(game.handleAttack("a", MONSTER, 1499)).toBeUndefined();
-    expect(game.handleAttack("a", MONSTER, 1500)?.health).toBe(48);
-  });
-
-  it("each have their own half-second wait", () => {
-    const game = roomGame({ random: LOW });
-    addPlayerOutside(game, "a");
-    addPlayerOutside(game, "b");
-    expect(game.handleAttack("a", MONSTER, 1000)?.health).toBe(49);
-    expect(game.handleAttack("b", MONSTER, 1001)?.health).toBe(48);
-  });
-
-  it("kill the creature when its hitpoints reach 0", () => {
-    const game = roomGame({ random: STAY }); // 30 damage per hit
-    addPlayerOutside(game, "a");
-    game.handleAttack("a", MONSTER, 1000); // 50 -> 20
-    game.handleAttack("a", MONSTER, 1500); // 20 -> 0
-    expect(game.getMonster()).toMatchObject({ health: 0, alive: false });
-  });
-
-  it("cannot hit a dead creature", () => {
-    const game = roomGame({ random: STAY });
-    addPlayerOutside(game, "a");
-    game.handleAttack("a", MONSTER, 1000);
-    game.handleAttack("a", MONSTER, 1500);
-    expect(game.handleAttack("a", MONSTER, 3000)).toBeUndefined();
-  });
-
-  it("ignores attacks from unknown players", () => {
-    const game = roomGame();
-    expect(game.handleAttack("nobody", MONSTER, 1000)).toBeUndefined();
-  });
-});
-
-describe("a creature attacking characters", () => {
-  it("hits a character next to it, outside the zone, for a random 1 to 15", () => {
-    const strong = roomGame({ random: STAY });
-    addPlayerOutside(strong, "a");
-    const result = strong.update(0);
-    expect(strong.getPlayer("a")?.health).toBe(100 - 15);
-    expect(result.changedPlayers).toEqual([strong.getPlayer("a")]);
-
-    const weak = roomGame({ random: LOW });
-    addPlayerOutside(weak, "a");
-    weak.update(0);
-    expect(weak.getPlayer("a")?.health).toBe(100 - 1);
-  });
-
-  it("hits at most once per second", () => {
-    const game = roomGame({ random: STAY });
-    addPlayerOutside(game, "a");
-    game.update(0);
-    expect(game.getPlayer("a")?.health).toBe(85);
-    expect(game.update(999).changedPlayers).toEqual([]);
-    expect(game.getPlayer("a")?.health).toBe(85);
-    game.update(1000);
-    expect(game.getPlayer("a")?.health).toBe(70);
-  });
-
-  it("never hits a character inside the protection zone", () => {
-    const game = roomGame({ monsterSpawn: { x: 2, y: 1 } }); // right next to the zone
-    game.addPlayer("a"); // in the zone at (1,1)
-    for (let now = 0; now <= 5000; now += 100) game.update(now);
-    expect(game.getPlayer("a")?.health).toBe(100);
-  });
-
-  it("does not hit characters who are far away or diagonal", () => {
-    const game = roomGame({ monsterSpawn: { x: 3, y: 2 } });
-    addPlayerOutside(game, "a"); // at (2,1), diagonal to the monster
-    game.update(0);
-    expect(game.getPlayer("a")?.health).toBe(100);
-  });
-
-  it("stops wandering while it is fighting", () => {
-    const game = roomGame({ random: RIGHT }); // it would step right if it could
-    addPlayerOutside(game, "a");
-    game.update(1000); // step time has come, but a character is next to it
-    expect(game.getMonster()).toMatchObject({ x: 3, y: 1 });
-    expect(game.getPlayer("a")!.health).toBeLessThan(100);
-  });
-
-  it("sends a character at 0 hitpoints back to the start with full health", () => {
-    const game = roomGame({ random: STAY }); // 15 damage per hit
-    addPlayerOutside(game, "a");
-
-    for (let hit = 0; hit < 6; hit++) game.update(hit * 1000); // 6 hits: 100 -> 10
-    expect(game.getPlayer("a")).toMatchObject({ x: 2, y: 1, health: 10 });
-
-    const result = game.update(6000); // 7th hit: 10 -> 0
-    expect(game.getPlayer("a")).toMatchObject({ x: 1, y: 1, health: 100 });
-    expect(result.changedPlayers[0]).toMatchObject({ id: "a", x: 1, y: 1, health: 100 });
-  });
-});
-
-describe("creature respawn", () => {
-  it("comes back 5 seconds after dying, with full health", () => {
-    const game = roomGame({ random: STAY });
-    addPlayerOutside(game, "a");
-    game.handleAttack("a", MONSTER, 1000);
-    game.handleAttack("a", MONSTER, 1500); // dies at 1500
-
-    expect(game.update(6499).monsterChanged).toBe(false);
-    expect(game.getMonster().alive).toBe(false);
-
-    expect(game.update(6500).monsterChanged).toBe(true);
-    expect(game.getMonster()).toMatchObject({ x: 3, y: 1, health: 50, alive: true });
-  });
-
-  it("waits while a character stands on its spawn point", () => {
-    const game = roomGame({ random: STAY });
-    addPlayerOutside(game, "a");
-    game.handleAttack("a", MONSTER, 1000);
-    game.handleAttack("a", MONSTER, 1500);
-
-    game.handleMove("a", "right"); // onto the spawn point (3,1)
-    expect(game.update(6500).monsterChanged).toBe(false);
-
-    game.handleMove("a", "down"); // step off it
-    expect(game.update(6600).monsterChanged).toBe(true);
-    expect(game.getMonster().alive).toBe(true);
-  });
-});
-
-describe("creature walking and blocking", () => {
-  it("characters cannot walk onto a living creature", () => {
-    const game = roomGame();
-    addPlayerOutside(game, "a"); // at (2,1), the monster at (3,1)
-    expect(game.handleMove("a", "right")?.moved).toBe(false);
-  });
-
-  it("characters can walk onto the tile of a dead creature", () => {
-    const game = roomGame({ random: STAY });
-    addPlayerOutside(game, "a");
-    game.handleAttack("a", MONSTER, 1000);
-    game.handleAttack("a", MONSTER, 1500);
-    expect(game.handleMove("a", "right")?.moved).toBe(true);
-  });
-
-  it("takes one step per second", () => {
-    const game = roomGame({ random: RIGHT, monsterSpawn: { x: 3, y: 2 } });
-    expect(game.update(999).monsterChanged).toBe(false); // too early
-    expect(game.update(1000).monsterChanged).toBe(true);
-    expect(game.getMonster()).toMatchObject({ x: 4, y: 2 });
-    expect(game.update(1500).monsterChanged).toBe(false); // too early again
-    expect(game.update(2000).monsterChanged).toBe(true);
-    expect(game.getMonster()).toMatchObject({ x: 5, y: 2 });
-  });
-
-  it("never walks into a wall", () => {
-    const game = roomGame({ random: RIGHT, monsterSpawn: { x: 5, y: 2 } });
-    expect(game.update(1000).monsterChanged).toBe(false);
-    expect(game.getMonster()).toMatchObject({ x: 5, y: 2 });
-  });
-
-  it("never walks into the protection zone", () => {
-    const game = roomGame({ random: LEFT, monsterSpawn: { x: 2, y: 1 } }); // the zone is left of it
-    expect(game.update(1000).monsterChanged).toBe(false);
-    expect(game.getMonster()).toMatchObject({ x: 2, y: 1 });
-  });
-
-  it("never walks onto a character, even one in the zone", () => {
-    const game = roomGame({ random: LEFT, monsterSpawn: { x: 2, y: 1 } });
-    game.addPlayer("a"); // at (1,1), in the zone, left of the monster
-    expect(game.update(1000).monsterChanged).toBe(false);
-    expect(game.getMonster()).toMatchObject({ x: 2, y: 1 });
-  });
-
-  it("sometimes stands still", () => {
-    const game = roomGame({ random: STAY, monsterSpawn: { x: 3, y: 2 } });
-    expect(game.update(1000).monsterChanged).toBe(false);
-    expect(game.getMonster()).toMatchObject({ x: 3, y: 2 });
-  });
-});
-
-describe("creature chasing", () => {
-  const distanceToMonster = (game: Game, id: string) => {
-    const p = game.getPlayer(id)!;
-    const m = game.getMonster();
-    return Math.abs(p.x - m.x) + Math.abs(p.y - m.y);
-  };
-
-  it("walks toward a character outside the zone", () => {
-    const game = roomGame({ monsterSpawn: { x: 5, y: 3 } });
-    addPlayerOutside(game, "a"); // at (2,1), 5 steps away
-    expect(game.update(1000).monsterChanged).toBe(true);
-    expect(distanceToMonster(game, "a")).toBe(4);
-  });
-
-  it("does not chase a character inside the zone", () => {
-    // It wanders right (away) instead of chasing left toward the zone.
-    const game = roomGame({ random: RIGHT, monsterSpawn: { x: 3, y: 1 } });
-    game.addPlayer("a"); // stays in the zone at (1,1)
-    game.update(1000);
-    expect(game.getMonster()).toMatchObject({ x: 4, y: 1 });
-  });
-
-  it("chases the nearest character", () => {
-    const game = roomGame({ monsterSpawn: { x: 5, y: 3 } });
-    addPlayerOutside(game, "far"); // at (2,1), 5 steps away
-    addPlayerOutside(game, "near");
-    game.handleMove("near", "down");
-    game.handleMove("near", "down"); // at (2,3), 3 steps away, straight to the left
-    game.update(1000);
-    expect(game.getMonster()).toMatchObject({ x: 4, y: 3 }); // stepped left, toward "near"
-  });
-
-  it("ignores characters more than 6 steps away", () => {
-    // A long corridor. The start tile (1,1) is the zone; the player steps out to (2,1).
-    // prettier-ignore
-    const corridor: TileMap = [
-      [1,1,1,1,1,1,1,1,1,1,1],
-      [1,0,0,0,0,0,0,0,0,0,1],
-      [1,1,1,1,1,1,1,1,1,1,1],
-    ];
-    const options = { ...SMALL_WORLD, map: corridor, protectionZone: roomZone, random: RIGHT };
-
-    const tooFar = new Game({ ...options, monsterSpawn: { x: 9, y: 1 } }); // 7 steps away
-    addPlayerOutside(tooFar, "a");
-    tooFar.update(1000);
-    expect(tooFar.getMonster()).toMatchObject({ x: 9, y: 1 }); // wanders right into the wall
-
-    const justInRange = new Game({ ...options, monsterSpawn: { x: 8, y: 1 } }); // 6 steps away
-    addPlayerOutside(justInRange, "a");
-    justInRange.update(1000);
-    expect(justInRange.getMonster()).toMatchObject({ x: 7, y: 1 }); // chases left
-  });
-
-  it("takes one step every half second while chasing", () => {
-    const game = roomGame({ monsterSpawn: { x: 5, y: 3 } });
-    addPlayerOutside(game, "a");
-    expect(game.update(1000).monsterChanged).toBe(true);
-    expect(game.update(1499).monsterChanged).toBe(false); // too early
-    expect(game.update(1500).monsterChanged).toBe(true);
-    expect(distanceToMonster(game, "a")).toBe(3);
-  });
-
-  it("walks around a wall to reach a character", () => {
-    // A wall at x = 3 with a gap only at the top. The zone is moved out of the way.
-    // prettier-ignore
-    const walled: TileMap = [
-      [1,1,1,1,1,1,1],
-      [1,0,0,0,0,0,1],
-      [1,0,0,1,0,0,1],
-      [1,0,0,1,0,0,1],
-      [1,1,1,1,1,1,1],
-    ];
-    const game = new Game({
-      ...SMALL_WORLD,
-      map: walled,
-      protectionZone: { minX: 5, minY: 1, maxX: 5, maxY: 1 },
-      random: STAY,
-      monsterSpawn: { x: 4, y: 3 },
-    });
+  it("keeps each player's pace separate", () => {
+    const game = newGame();
     game.addPlayer("a");
-    game.handleMove("a", "down");
-    game.handleMove("a", "down"); // at (1,3), on the other side of the wall
-
-    game.update(1000);
-    expect(game.getMonster()).toMatchObject({ x: 4, y: 2 }); // up toward the gap, not into the wall
-  });
-
-  it("stops next to the character and attacks", () => {
-    const game = roomGame({ monsterSpawn: { x: 4, y: 1 } });
-    addPlayerOutside(game, "a"); // at (2,1)
-    game.update(1000);
-    expect(game.getMonster()).toMatchObject({ x: 3, y: 1 }); // now right next to the player
-    game.update(1500);
-    expect(game.getMonster()).toMatchObject({ x: 3, y: 1 }); // does not move any more...
-    expect(game.getPlayer("a")?.health).toBe(85); // ...it hits instead
-  });
-
-  it("gives up when the character steps into the zone", () => {
-    const game = roomGame({ random: RIGHT, monsterSpawn: { x: 4, y: 1 } });
-    addPlayerOutside(game, "a");
-    game.update(1000);
-    expect(game.getMonster()).toMatchObject({ x: 3, y: 1 }); // chased left
-
-    game.handleMove("a", "left"); // back into the zone
-    game.update(2000);
-    expect(game.getMonster()).toMatchObject({ x: 4, y: 1 }); // wanders right again
-  });
-
-  it("never steps into the zone while chasing, even when it is the shortest way", () => {
-    // The zone is a column at x = 3 between the monster (4,1) and the player (2,1).
-    const game = roomGame({
-      protectionZone: { minX: 3, minY: 1, maxX: 3, maxY: 2 },
-      monsterSpawn: { x: 4, y: 1 },
-    });
-    addPlayerOutside(game, "a"); // at (2,1)
-
-    for (let now = 1000; now <= 4000; now += 500) {
-      game.update(now);
-      expect(game.isInProtectionZone(game.getMonster())).toBe(false);
-    }
-    // It went round the bottom of the zone and reached the player.
-    expect(game.getMonster()).toMatchObject({ x: 2, y: 2 });
-    expect(game.getPlayer("a")!.health).toBeLessThan(100);
+    game.addPlayer("b");
+    game.handleMove("a", "down", 1000);
+    expect(game.handleMove("b", "down", 1001)?.moved).toBe(true);
   });
 });
 
-describe("healing", () => {
-  // Get hit once (100 -> 85), then step back into the zone or away.
-  function hurtPlayer(game: Game) {
-    addPlayerOutside(game, "a");
-    game.update(0); // the monster hits for 15
-    expect(game.getPlayer("a")?.health).toBe(85);
-  }
-
-  it("heals 5 hitpoints every 2 seconds inside the zone", () => {
-    const game = roomGame({ random: STAY });
-    hurtPlayer(game);
-    game.handleMove("a", "left"); // back into the zone
-
-    expect(game.update(1999).changedPlayers).toEqual([]);
-    expect(game.update(2000).changedPlayers[0]).toMatchObject({ id: "a", health: 90 });
-    game.update(3999);
-    expect(game.getPlayer("a")?.health).toBe(90);
-    game.update(4000);
-    expect(game.getPlayer("a")?.health).toBe(95);
-  });
-
-  it("does not heal outside the zone", () => {
-    const game = roomGame({ random: STAY });
-    hurtPlayer(game);
-    // Kill the monster (30 + 30 damage), so it cannot chase and change our HP.
-    game.handleAttack("a", MONSTER, 100);
-    game.handleAttack("a", MONSTER, 600);
-    game.handleMove("a", "down"); // to (2,2): outside the zone
-
-    game.update(2000);
-    game.update(4000); // the monster is still dead until 5600
-    expect(game.getPlayer("a")?.health).toBe(85);
-  });
-
-  it("never heals above 100", () => {
-    const game = roomGame();
-    game.addPlayer("a"); // full health, in the zone
-    expect(game.update(2000).changedPlayers).toEqual([]);
-    expect(game.getPlayer("a")?.health).toBe(100);
-  });
-});
 
 describe("isDirection", () => {
   it("accepts the four directions", () => {
@@ -871,5 +452,795 @@ describe("isDirection", () => {
     for (const bad of ["UP", "north", "", 1, null, undefined, {}]) {
       expect(isDirection(bad)).toBe(false);
     }
+  });
+});
+
+// ---------- A room for NPCs, click-to-walk and sleep ----------
+
+// Students start at (1,1). A short wall stands at (3,2) and (3,3).
+// Two beds lie at (1,4) and (2,4).
+const B = BED;
+// prettier-ignore
+const room: TileMap = [
+  [1,1,1,1,1,1,1,1],
+  [1,0,0,0,0,0,0,1],
+  [1,0,0,1,0,0,0,1],
+  [1,0,0,1,0,0,0,1],
+  [1,B,B,0,0,0,0,1],
+  [1,1,1,1,1,1,1,1],
+];
+
+// A long open hall, 20 tiles wide, for hearing distances.
+function openMap(width: number, height: number): TileMap {
+  return Array.from({ length: height }, (_, y) =>
+    Array.from({ length: width }, (_, x) => (x === 0 || y === 0 || x === width - 1 || y === height - 1 ? 1 : 0)),
+  );
+}
+
+// A real NPC from npcs.ts, standing somewhere else for the test.
+function npcAt(id: string, x: number, y: number): NpcInfo {
+  return { ...findNpc(id)!, position: { x, y } };
+}
+
+function roomGame(npcs: NpcInfo[] = [], map: TileMap = room) {
+  return new Game({ map, start: { x: 1, y: 1 }, random: alwaysFirst, npcs, now: 0 });
+}
+
+// Run the game clock, one walking step at a time, from `from` for `steps` steps.
+function runClock(game: Game, from: number, steps: number): number {
+  let now = from;
+  for (let i = 0; i < steps; i++) {
+    game.update(now);
+    now += STEP_MS;
+  }
+  return now;
+}
+
+function at(game: Game, id: string): Position {
+  const { x, y } = game.getPlayer(id)!;
+  return { x, y };
+}
+
+describe("NPCs", () => {
+  it("lists the NPCs with their names in English and Portuguese, looking down", () => {
+    const game = roomGame([npcAt("teacher-nilo", 5, 1)]);
+    expect(game.getNpcs()).toEqual([
+      {
+        id: "teacher-nilo",
+        name: { en: "Teacher Nilo", pt: "Professor Nilo" },
+        outfit: "student",
+        colors: { head: "gray", body: "green", legs: "brown", boots: "black" },
+        facing: "down",
+        x: 5,
+        y: 1,
+      },
+    ]);
+  });
+
+  it("does not let students walk onto an NPC", () => {
+    const game = roomGame([npcAt("teacher-nilo", 2, 1)]);
+    game.addPlayer("a");
+    const result = game.handleMove("a", "right", nextStep());
+    expect(result).toMatchObject({ moved: false, turned: true });
+    expect(at(game, "a")).toEqual({ x: 1, y: 1 });
+  });
+
+  it("puts a returning student who was saved on an NPC's tile at the start", () => {
+    const game = roomGame([npcAt("teacher-nilo", 5, 1)]);
+    expect(game.addPlayer("a", { x: 5, y: 1 })).toMatchObject({ x: 1, y: 1 });
+  });
+});
+
+describe("click to walk", () => {
+  it("walks the student to the clicked tile, around the wall", () => {
+    const game = roomGame();
+    game.addPlayer("a");
+    expect(game.handleWalkTo("a", { x: 4, y: 3 })).toBe(true);
+    runClock(game, 1000, 10);
+    expect(at(game, "a")).toEqual({ x: 4, y: 3 });
+    expect(game.getWalkTarget("a")).toBeUndefined(); // arrived, so the walk is over
+  });
+
+  it("takes one step at a time, at the normal walking speed", () => {
+    const game = roomGame();
+    game.addPlayer("a");
+    game.handleWalkTo("a", { x: 5, y: 1 });
+    expect(game.update(1000).changedPlayers.map((p) => p.x)).toEqual([2]);
+    expect(game.update(1100).changedPlayers).toEqual([]); // too soon for the next step
+    game.update(1000 + STEP_MS);
+    expect(at(game, "a")).toEqual({ x: 3, y: 1 });
+  });
+
+  it("stops next to a wall that was clicked", () => {
+    const game = roomGame();
+    game.addPlayer("a");
+    game.handleWalkTo("a", { x: 3, y: 2 });
+    runClock(game, 1000, 10);
+    const { x, y } = at(game, "a");
+    expect(Math.abs(x - 3) + Math.abs(y - 2)).toBe(1);
+  });
+
+  it("stops next to an NPC that was clicked, never on them", () => {
+    const game = roomGame([npcAt("teacher-nilo", 5, 1)]);
+    game.addPlayer("a");
+    game.handleWalkTo("a", { x: 5, y: 1 });
+    runClock(game, 1000, 10);
+    expect(at(game, "a")).toEqual({ x: 4, y: 1 });
+  });
+
+  it("walks around an NPC standing in the way", () => {
+    const game = roomGame([npcAt("teacher-nilo", 3, 1)]);
+    game.addPlayer("a");
+    game.handleWalkTo("a", { x: 5, y: 1 });
+    runClock(game, 1000, 20);
+    expect(at(game, "a")).toEqual({ x: 5, y: 1 });
+  });
+
+  it("gives up when there is no way to get there", () => {
+    const game = newGame(); // the tiny map: the corner (0,0) has only walls around it
+    game.addPlayer("a");
+    game.handleWalkTo("a", { x: 0, y: 0 });
+    game.update(1000);
+    expect(game.getWalkTarget("a")).toBeUndefined();
+    expect(at(game, "a")).toEqual({ x: 1, y: 1 });
+  });
+
+  it("stops walking to the clicked tile when the student presses a key", () => {
+    const game = roomGame();
+    game.addPlayer("a");
+    game.handleWalkTo("a", { x: 6, y: 4 });
+    game.handleMove("a", "down", 1000);
+    expect(game.getWalkTarget("a")).toBeUndefined();
+  });
+
+  it("refuses clicks outside the map and bad input from the client", () => {
+    const game = roomGame();
+    game.addPlayer("a");
+    const bad = [{ x: -1, y: 1 }, { x: 8, y: 1 }, { x: 1, y: 6 }, { x: 1.5, y: 1 }, { x: "1", y: 1 }, { x: 1 }, "1,1", null, 7];
+    for (const input of bad) expect(game.handleWalkTo("a", input)).toBe(false);
+    expect(game.getWalkTarget("a")).toBeUndefined();
+  });
+
+  it("ignores clicks from unknown players", () => {
+    const game = roomGame();
+    expect(game.handleWalkTo("nobody", { x: 2, y: 1 })).toBe(false);
+  });
+});
+
+describe("sleep points", () => {
+  it("are not lost by walking or by time", () => {
+    const game = roomGame();
+    game.addPlayer("a");
+    for (let i = 0; i < 60; i++) game.handleMove("a", i % 2 ? "right" : "left", nextStep());
+    game.update(60 * 60_000);
+    expect(game.getPlayer("a")?.sleep).toBe(100);
+  });
+
+  it("are not given back by standing on a bed", () => {
+    const game = roomGame();
+    game.addPlayer("a", { x: 1, y: 4, sleep: 50 });
+    game.update(60 * 60_000);
+    expect(game.getPlayer("a")?.sleep).toBe(50);
+  });
+
+  it("stay at 0 when the student comes back without sleeping", () => {
+    const game = roomGame();
+    expect(game.addPlayer("a", { sleep: 0 }, 99_999_999).sleep).toBe(0);
+  });
+
+  it("does not report anything when nobody changed", () => {
+    const game = roomGame();
+    game.addPlayer("a");
+    expect(game.update(10)).toEqual({ changedPlayers: [], woke: [] });
+  });
+});
+
+describe("going to sleep", () => {
+  it("lies down in a bed next to the student, leaves the game, and shows a sleeper", () => {
+    const game = roomGame();
+    game.addPlayer("a", { x: 1, y: 3, sleep: 30 });
+    const result = game.goToSleep("a", { x: 1, y: 4 }, 5000)!;
+    expect(result.sleptAt).toBe(5000);
+    expect(result.saved).toMatchObject({ x: 1, y: 4, sleep: 30, name: "Tavorin" });
+    expect(result.sleeper).toMatchObject({ x: 1, y: 4, sleep: 30, facing: "down", asleep: true, name: "Tavorin" });
+    expect(result.sleeper.id).not.toBe("a");
+    expect(game.getPlayer("a")).toBeUndefined();
+    expect(game.getSleepers()).toEqual([result.sleeper]);
+    expect(game.getPlayers()).toEqual([result.sleeper]);
+  });
+
+  it("also works lying on the bed already", () => {
+    const game = roomGame();
+    game.addPlayer("a", { x: 2, y: 4 });
+    expect(game.goToSleep("a", { x: 2, y: 4 }, 1)).toBeDefined();
+  });
+
+  it("refuses a bed too far away, a tile that is not a bed, and bad input", () => {
+    const game = roomGame();
+    game.addPlayer("a", { x: 4, y: 4 });
+    expect(game.goToSleep("a", { x: 2, y: 4 }, 1)).toBeUndefined(); // 2 tiles away
+    expect(game.goToSleep("a", { x: 4, y: 3 }, 1)).toBeUndefined(); // the floor
+    for (const bad of [null, "bed", { x: 1.5, y: 4 }, { x: "1", y: 4 }, {}]) expect(game.goToSleep("a", bad, 1)).toBeUndefined();
+    expect(game.goToSleep("nobody", { x: 2, y: 4 }, 1)).toBeUndefined();
+    expect(game.getPlayer("a")).toBeDefined();
+  });
+
+  it("refuses a bed where someone sleeps or another student stands", () => {
+    const game = roomGame();
+    game.addPlayer("a", { x: 1, y: 4 });
+    game.addPlayer("b", { x: 2, y: 3 });
+    expect(game.goToSleep("b", { x: 1, y: 4 }, 1)).toBeUndefined(); // a is standing there
+    game.goToSleep("a", { x: 1, y: 4 }, 1);
+    expect(game.goToSleep("b", { x: 1, y: 4 }, 1)).toBeUndefined(); // a is sleeping there
+    expect(game.goToSleep("b", { x: 2, y: 4 }, 1)).toBeDefined();
+  });
+
+  it("ends the student's lesson, song and talk", () => {
+    const game = roomGame([npcAt("teacher-nilo", 3, 4)]);
+    game.addPlayer("a", { x: 2, y: 4 });
+    game.talk("a", "hi");
+    expect(game.getConversation("a")).toBeDefined();
+    game.goToSleep("a", { x: 2, y: 4 }, 1);
+    expect(game.getConversation("a")).toBeUndefined();
+  });
+
+  it("blocks the bed: nobody can walk onto a sleeper", () => {
+    const game = roomGame();
+    game.addPlayer("a", { x: 1, y: 4 });
+    game.goToSleep("a", { x: 1, y: 4 }, 1);
+    game.addPlayer("b", { x: 1, y: 3 });
+    expect(game.handleMove("b", "down", nextStep())?.moved).toBe(false);
+  });
+
+  it("takes the sleeper out of the bed when they are rested, after 30 minutes", () => {
+    const game = roomGame();
+    game.addPlayer("a", { x: 1, y: 4 });
+    const { sleeper } = game.goToSleep("a", { x: 1, y: 4 }, 1000)!;
+    expect(game.update(1000 + FULL_SLEEP_MS - 1).woke).toEqual([]);
+    expect(game.update(1000 + FULL_SLEEP_MS).woke).toEqual([sleeper.id]);
+    expect(game.getSleepers()).toEqual([]);
+  });
+
+  it("puts students who slept before back in their beds, unless they are rested already", () => {
+    const game = roomGame();
+    const sleeper = game.addSleeper({ x: 1, y: 4, name: "Ana", sleep: 10 }, 0, FULL_SLEEP_MS / 2);
+    expect(sleeper).toMatchObject({ x: 1, y: 4, name: "Ana", asleep: true });
+    expect(game.addSleeper({ x: 2, y: 4 }, 0, FULL_SLEEP_MS)).toBeUndefined(); // rested
+    expect(game.addSleeper({ x: 1, y: 4 }, 5, 5)).toBeUndefined(); // the bed is taken
+    expect(game.addSleeper({ x: 3, y: 1 }, 5, 5)).toBeUndefined(); // not a bed
+    expect(game.removeSleeper(sleeper!.id)).toBe(true);
+    expect(game.getSleepers()).toEqual([]);
+  });
+
+  it("wakes the student up in their bed with the sleep points they got back", () => {
+    const game = roomGame();
+    const half = game.addPlayer("a", { x: 1, y: 4, sleep: 0, sleptAt: 1000 }, 1000 + FULL_SLEEP_MS / 2);
+    expect(half).toMatchObject({ x: 1, y: 4, sleep: 50 });
+    const full = game.addPlayer("b", { x: 2, y: 4, sleep: 40, sleptAt: 1000 }, 1000 + FULL_SLEEP_MS);
+    expect(full.sleep).toBe(100);
+    expect(full).not.toHaveProperty("asleep");
+  });
+});
+
+
+describe("talking to NPCs", () => {
+  const hall = openMap(20, 5);
+
+  it("starts the NPC's quest when a student says hi close to them", () => {
+    const game = roomGame([npcAt("teacher-nilo", 2, 1)], hall);
+    game.addPlayer("a", { x: 3, y: 1 });
+    const result = game.talk("a", "Hello!")!;
+    expect(result.messages[0]).toEqual({
+      from: "teacher-nilo",
+      name: "Teacher Nilo",
+      text: "Hello, Tavorin! Welcome to your first class.",
+      pt: { name: "Professor Nilo", text: "Olá, Tavorin! Bem-vindo à sua primeira aula." },
+    });
+    expect(result.messages.at(-1)?.text).toBe("How are you?");
+    expect(result.player?.quests).toEqual({ "first-class": 0 });
+    expect(game.getConversation("a")).toEqual({ npcId: "teacher-nilo", step: 0, replay: false });
+  });
+
+  it("does not answer a hi from too far away", () => {
+    const game = roomGame([npcAt("teacher-nilo", 2, 1)], hall);
+    game.addPlayer("a", { x: 6, y: 1 });
+    expect(game.talk("a", "hi")).toBeUndefined();
+  });
+
+  it("ignores normal chat when the student is not talking to an NPC", () => {
+    const game = roomGame([npcAt("teacher-nilo", 2, 1)], hall);
+    game.addPlayer("a", { x: 3, y: 1 });
+    expect(game.talk("a", "nice weather today")).toBeUndefined();
+  });
+
+  it("lets the nearest NPC answer", () => {
+    const game = roomGame([npcAt("teacher-nilo", 1, 1), npcAt("librarian-ivy", 4, 1)], hall);
+    game.addPlayer("a", { x: 3, y: 1 });
+    expect(game.talk("a", "hi")?.messages[0].name).toBe("Librarian Ivy");
+  });
+
+  it("checks the answers and moves on after a right one", () => {
+    const game = roomGame([npcAt("teacher-nilo", 2, 1)], hall);
+    game.addPlayer("a", { x: 3, y: 1 });
+    game.talk("a", "hi");
+    expect(game.talk("a", "banana")?.messages[0].text).toBe("Not quite. Try: I'm fine, thank you.");
+    expect(game.getConversation("a")?.step).toBe(0);
+    const right = game.talk("a", "I'm fine, thanks")!;
+    expect(right.messages.map((m) => m.text)).toEqual(["Great!", "What's your name?"]);
+    expect(right.player?.quests).toEqual({ "first-class": 1 });
+  });
+
+  it("is heard by the student and by everyone near the NPC, not by players far away", () => {
+    const game = roomGame([npcAt("teacher-nilo", 2, 1)], hall);
+    game.addPlayer("a", { x: 3, y: 1 });
+    game.addPlayer("far", { x: 12, y: 1 }); // 10 tiles away
+    game.addPlayer("near", { x: 9, y: 1 }); // 7 tiles away
+    expect(game.talk("a", "hi")?.hearers).toEqual(["a", "near"]);
+  });
+
+  it("ends the talk when the student walks away", () => {
+    const game = roomGame([npcAt("teacher-nilo", 2, 1)], hall);
+    game.addPlayer("a", { x: 3, y: 1 });
+    game.talk("a", "hi");
+    for (let i = 0; i < 5; i++) game.handleMove("a", "right", nextStep()); // now 6 tiles away
+    expect(game.getConversation("a")).toBeDefined();
+    game.handleMove("a", "right", nextStep()); // 7 tiles away
+    expect(game.getConversation("a")).toBeUndefined();
+    expect(game.talk("a", "I am fine")).toBeUndefined();
+  });
+
+  it("costs nothing to finish a quest", () => {
+    const game = roomGame([npcAt("cook-bruno", 2, 1)], hall);
+    game.addPlayer("a", { x: 3, y: 1 });
+    game.talk("a", "hi");
+    game.talk("a", "I'd like a pizza, please");
+    const done = game.talk("a", "no, thanks")!;
+    expect(done.messages.at(-1)?.text).toBe("Quest complete: Lunch Time!");
+    expect(done.player).toMatchObject({ sleep: 100, quests: { "lunch-time": "done" } });
+    expect(game.getConversation("a")).toBeUndefined();
+  });
+
+  it("finishes an errand when the student says hi to the NPC it is for", () => {
+    const game = roomGame([npcAt("teacher-nilo", 2, 1), npcAt("librarian-ivy", 15, 1)], hall);
+    game.addPlayer("a", { x: 3, y: 1, quests: { "library-words": 5 } });
+    const result = game.talk("a", "hi")!;
+    expect(result.messages.map((m) => m.text)).toEqual([
+      "Oh, my book! Thank you, Tavorin.",
+      "Quest complete: Words in the Library!",
+    ]);
+    expect(result.player).toMatchObject({ sleep: 100, quests: { "library-words": "done" } });
+  });
+
+  it("does not tell everyone about the student when nothing changed", () => {
+    const game = roomGame([npcAt("teacher-nilo", 2, 1)], hall);
+    game.addPlayer("a", { x: 3, y: 1 });
+    game.talk("a", "hi");
+    expect(game.talk("a", "goodbye")?.player).toBeUndefined();
+  });
+
+  it(`costs ${MISTAKE_COST} sleep points for a wrong answer`, () => {
+    const game = roomGame([npcAt("teacher-nilo", 2, 1)], hall);
+    game.addPlayer("a", { x: 3, y: 1 });
+    game.talk("a", "hi");
+    const wrong = game.talk("a", "banana")!;
+    expect(wrong.player?.sleep).toBe(100 - MISTAKE_COST);
+    expect(game.getConversation("a")).toBeDefined(); // they can try again
+  });
+
+  it("sends a student whose last sleep points went in a mistake to bed, and ends the talk", () => {
+    const game = roomGame([npcAt("teacher-nilo", 2, 1)], hall);
+    game.addPlayer("a", { x: 3, y: 1, sleep: MISTAKE_COST });
+    game.talk("a", "hi");
+    const wrong = game.talk("a", "banana")!;
+    expect(wrong.player?.sleep).toBe(0);
+    expect(wrong.messages.at(-1)?.text).toBe("You look very tired. Go and sleep in the Dormitory!");
+    expect(wrong.messages.at(-1)?.pt?.text).toBe("Você parece muito cansado. Vá dormir no dormitório!");
+    expect(game.getConversation("a")).toBeUndefined();
+  });
+
+  it("only sends a student at 0 sleep points to bed when they say hi", () => {
+    const game = roomGame([npcAt("teacher-nilo", 2, 1)], hall);
+    game.addPlayer("a", { x: 3, y: 1, sleep: 0 });
+    const result = game.talk("a", "hi")!;
+    expect(result.messages.map((m) => m.text)).toEqual(["You look very tired. Go and sleep in the Dormitory!"]);
+    expect(result.player).toBeUndefined();
+    expect(game.getConversation("a")).toBeUndefined();
+  });
+
+  it("ignores talk from unknown players", () => {
+    const game = roomGame([npcAt("teacher-nilo", 2, 1)], hall);
+    expect(game.talk("nobody", "hi")).toBeUndefined();
+  });
+});
+
+// ---------- Lessons ----------
+
+// Students start at (1,1), right next to the lesson board at (2,1).
+// (4,3) is too far from the board to start a lesson.
+const L = LESSON_BOARD;
+// prettier-ignore
+const classroom: TileMap = [
+  [1,1,1,1,1,1],
+  [1,0,L,0,0,1],
+  [1,0,0,0,0,1],
+  [1,0,0,0,0,1],
+  [1,B,1,1,1,1],
+];
+
+function classroomGame() {
+  return new Game({ map: classroom, start: { x: 1, y: 1 }, random: alwaysFirst, npcs: [], now: 0 });
+}
+
+// Answer the question being asked now: right, or wrong.
+function answer(game: Game, id: string, right: boolean) {
+  const exercise = game.getLessonRun(id)!.queue[0];
+  return game.answerLesson(id, right ? exercise.answer : (exercise.answer + 1) % exercise.options.length);
+}
+
+// Answer every question right (after `wrong` wrong answers) until the lesson ends.
+function finishLesson(game: Game, id: string, wrong = 0) {
+  for (let i = 0; i < wrong; i++) answer(game, id, false);
+  for (let i = 0; i < 100; i++) {
+    const result = answer(game, id, true)!;
+    if (result.answer.finished) return result;
+  }
+  throw new Error("the lesson never ended");
+}
+
+describe("lessons", () => {
+  it("starts a lesson next to the board, with a question but not the answer", () => {
+    const game = classroomGame();
+    game.addPlayer("a");
+    const question = game.startLesson("a", "greetings");
+    expect(question).toMatchObject({ lessonId: "greetings", show: "pt", done: 0, total: 7 });
+    expect(question?.options).toHaveLength(4);
+    expect(question).not.toHaveProperty("answer");
+    expect(game.getLessonRun("a")?.lessonId).toBe("greetings");
+  });
+
+  it("refuses a lesson away from the board", () => {
+    const game = classroomGame();
+    game.addPlayer("a", { x: 4, y: 3 });
+    expect(game.isNearLessonBoard("a")).toBe(false);
+    expect(game.startLesson("a", "greetings")).toBeUndefined();
+  });
+
+  it("refuses a locked lesson, a lesson that does not exist, and unknown players", () => {
+    const game = classroomGame();
+    game.addPlayer("a");
+    expect(game.startLesson("a", "people")).toBeUndefined();
+    expect(game.startLesson("a", "dragons")).toBeUndefined();
+    expect(game.startLesson("a", 3)).toBeUndefined();
+    expect(game.startLesson("nobody", "greetings")).toBeUndefined();
+  });
+
+  it("opens a lesson whose lesson before was finished (from the save)", () => {
+    const game = classroomGame();
+    game.addPlayer("a", { lessons: { greetings: 1 } });
+    expect(game.startLesson("a", "people")?.lessonId).toBe("people");
+  });
+
+  it("says if an answer was right, with both languages, and asks the next question", () => {
+    const game = classroomGame();
+    game.addPlayer("a");
+    game.startLesson("a", "greetings");
+    const result = answer(game, "a", true)!;
+    expect(result.answer).toMatchObject({ correct: true, done: 1, total: 7 });
+    expect(result.answer.word).toEqual({ en: expect.any(String), pt: expect.any(String) });
+    expect(result.answer.options).toHaveLength(4);
+    expect(result.answer.next).toMatchObject({ lessonId: "greetings", show: "en", done: 1 });
+    expect(result.answer.finished).toBeUndefined();
+    expect(result.player).toBeUndefined(); // nothing changed for everyone yet
+  });
+
+  it("asks a wrong answer again at the end", () => {
+    const game = classroomGame();
+    game.addPlayer("a");
+    game.startLesson("a", "greetings");
+    const word = game.getLessonRun("a")!.queue[0].word;
+    const result = answer(game, "a", false)!;
+    expect(result.answer).toMatchObject({ correct: false, done: 0 });
+    const queue = game.getLessonRun("a")!.queue;
+    expect(queue).toHaveLength(7);
+    expect(queue[6].word).toEqual(word);
+  });
+
+  it("ignores answers that are not an option, and answers outside a lesson", () => {
+    const game = classroomGame();
+    game.addPlayer("a");
+    expect(game.answerLesson("a", 0)).toBeUndefined();
+    game.startLesson("a", "greetings");
+    for (const bad of [4, -1, "0", 0.5, null]) expect(game.answerLesson("a", bad)).toBeUndefined();
+    expect(game.getLessonRun("a")?.done).toBe(0);
+  });
+
+  it("gives XP and stars at the end, costs no sleep points, and opens the next lesson", () => {
+    const game = classroomGame();
+    game.addPlayer("a");
+    game.startLesson("a", "greetings");
+    const result = finishLesson(game, "a");
+    expect(result.answer.finished).toEqual({ stars: 3, best: 3, xp: LESSON_XP, gold: 15 });
+    expect(result.answer.next).toBeUndefined();
+    expect(result.player).toMatchObject({ xp: LESSON_XP, gold: 15, lessons: { greetings: 3 }, sleep: 100 });
+    expect(game.getLessonRun("a")).toBeUndefined();
+    expect(game.startLesson("a", "people")).toBeDefined();
+  });
+
+  it("gives fewer stars for mistakes, and keeps the best stars when played again", () => {
+    const game = classroomGame();
+    game.addPlayer("a");
+    game.startLesson("a", "greetings");
+    expect(finishLesson(game, "a", 2).answer.finished).toEqual({ stars: 1, best: 1, xp: LESSON_XP, gold: 5 });
+    game.startLesson("a", "greetings");
+    expect(finishLesson(game, "a").answer.finished).toEqual({ stars: 3, best: 3, xp: LESSON_XP, gold: 15 });
+    game.startLesson("a", "greetings");
+    const again = finishLesson(game, "a", 1);
+    expect(again.answer.finished).toEqual({ stars: 2, best: 3, xp: LESSON_XP, gold: 10 });
+    expect(again.player).toMatchObject({ xp: 3 * LESSON_XP, gold: 5 + 15 + 10, lessons: { greetings: 3 } });
+  });
+
+  it("tells the student their stars after every answer", () => {
+    const game = classroomGame();
+    game.addPlayer("a");
+    game.startLesson("a", "greetings");
+    expect(answer(game, "a", true)!.answer.stars).toBe(3);
+    const wrong = answer(game, "a", false)!.answer;
+    expect(wrong.stars).toBe(2);
+    expect(wrong.next?.stars).toBe(2);
+  });
+
+  it(`costs ${MISTAKE_COST} sleep points for a wrong answer, and tells everyone`, () => {
+    const game = classroomGame();
+    game.addPlayer("a");
+    game.startLesson("a", "greetings");
+    expect(answer(game, "a", true)!.player).toBeUndefined();
+    expect(answer(game, "a", false)!.player?.sleep).toBe(100 - MISTAKE_COST);
+  });
+
+  it("never fails the lesson: after many mistakes it goes on, worth 1 star", () => {
+    const game = classroomGame();
+    game.addPlayer("a");
+    game.startLesson("a", "greetings");
+    for (let i = 0; i < 4; i++) expect(answer(game, "a", false)!.answer.next).toBeDefined();
+    const result = finishLesson(game, "a");
+    expect(result.answer.finished).toMatchObject({ stars: 1 });
+    expect(result.player).toMatchObject({ sleep: 100 - 4 * MISTAKE_COST, lessons: { greetings: 1 } });
+  });
+
+  it("stops the lesson when a mistake takes the last sleep points: nothing is earned", () => {
+    const game = classroomGame();
+    game.addPlayer("a", { sleep: MISTAKE_COST, lessons: { greetings: 2 } });
+    game.startLesson("a", "greetings");
+    const result = answer(game, "a", false)!;
+    expect(result.answer).toMatchObject({ correct: false, tooTired: true });
+    expect(result.answer.next).toBeUndefined();
+    expect(result.player).toMatchObject({ sleep: 0, xp: 0, gold: 0, lessons: { greetings: 2 } });
+    expect(game.getLessonRun("a")).toBeUndefined();
+    expect(game.answerLesson("a", 0)).toBeUndefined();
+  });
+
+  it("refuses a lesson to a student at 0 sleep points", () => {
+    const game = classroomGame();
+    game.addPlayer("a", { sleep: 0 });
+    expect(game.isTooTired("a")).toBe(true);
+    expect(game.startLesson("a", "greetings")).toBeUndefined();
+  });
+
+  it("gives nothing for a lesson left before the end", () => {
+    const game = classroomGame();
+    game.addPlayer("a");
+    game.startLesson("a", "greetings");
+    answer(game, "a", true);
+    expect(game.quitLesson("a")).toBe(true);
+    expect(game.answerLesson("a", 0)).toBeUndefined();
+    expect(game.getPlayer("a")).toMatchObject({ xp: 0, lessons: {} });
+  });
+
+  it("ends the lesson when the student leaves", () => {
+    const game = classroomGame();
+    game.addPlayer("b");
+    game.startLesson("b", "greetings");
+    game.removePlayer("b");
+    expect(game.getLessonRun("b")).toBeUndefined();
+  });
+});
+
+// ---------- Gold and the shop ----------
+
+describe("the shop", () => {
+  it("sells an item for gold, and the student can then wear it", () => {
+    const game = newGame();
+    game.addPlayer("a", { gold: 100 });
+    const bought = game.handleBuy("a", "fox");
+    expect(bought).toMatchObject({ gold: 50, owned: ["fox"] });
+    expect(game.handlePet("a", "fox")).toMatchObject({ pet: "fox" });
+  });
+
+  it("refuses without enough gold, twice the same item, an unknown item, or an unknown player", () => {
+    const game = newGame();
+    game.addPlayer("a", { gold: 30 });
+    expect(game.handleBuy("a", "owl")).toBeUndefined();
+    expect(game.handleBuy("a", "glasses")).toMatchObject({ gold: 10 });
+    expect(game.handleBuy("a", "glasses")).toBeUndefined();
+    expect(game.handleBuy("a", "dragon")).toBeUndefined();
+    expect(game.handleBuy("nobody", "glasses")).toBeUndefined();
+    expect(game.getPlayer("a")).toMatchObject({ gold: 10, owned: ["glasses"] });
+  });
+
+  it("does not let anyone wear an outfit, pet or add-on they did not buy", () => {
+    const game = newGame();
+    game.addPlayer("a");
+    expect(game.handleOutfit("a", "graduate")).toBeUndefined();
+    expect(game.handlePet("a", "owl")).toBeUndefined();
+    expect(game.handleAddon("a", "crown")).toBeUndefined();
+    expect(game.getPlayer("a")).toMatchObject({ outfit: "traveler", pet: "cat", addon: "none" });
+  });
+
+  it("still lets everyone wear the free outfits and pets", () => {
+    const game = newGame();
+    game.addPlayer("a");
+    expect(game.handleOutfit("a", "guard")).toMatchObject({ outfit: "guard" });
+    expect(game.handlePet("a", "bunny")).toMatchObject({ pet: "bunny" });
+  });
+
+  it("wears one bought add-on at a time, or none", () => {
+    const game = newGame();
+    game.addPlayer("a", { gold: 100 });
+    game.handleBuy("a", "glasses");
+    game.handleBuy("a", "scarf");
+    expect(game.handleAddon("a", "glasses")).toMatchObject({ addon: "glasses" });
+    expect(game.handleAddon("a", "glasses")).toBeUndefined(); // nothing changes
+    expect(game.handleAddon("a", "scarf")).toMatchObject({ addon: "scarf" });
+    expect(game.handleAddon("a", "none")).toMatchObject({ addon: "none" });
+    expect(game.handleAddon("a", "cape")).toBeUndefined();
+  });
+
+  it("does not let outside code change the bought items through returned players", () => {
+    const game = newGame();
+    game.addPlayer("a");
+    game.getPlayer("a")!.owned.push("owl");
+    expect(game.handlePet("a", "owl")).toBeUndefined();
+  });
+});
+
+// ---------- The Listening Room ----------
+
+// Students start at (1,1), right next to the disco machine at (2,1).
+// (4,3) is too far from it to play.
+const J = JUKEBOX;
+// prettier-ignore
+const listeningRoom: TileMap = [
+  [1,1,1,1,1,1],
+  [1,0,J,0,0,1],
+  [1,0,0,0,0,1],
+  [1,0,0,0,0,1],
+  [1,B,1,1,1,1],
+];
+
+function listeningGame() {
+  return new Game({ map: listeningRoom, start: { x: 1, y: 1 }, random: alwaysFirst, npcs: [], now: 0 });
+}
+
+// The right words of the line the student must answer now.
+function rightWordsNow(game: Game, id: string): string[] {
+  const run = game.getSongRun(id)!;
+  return splitLine(findSong(run.songId)!.lines[run.line].en).answers.map((accepted) => accepted[0]);
+}
+
+// Answer every line (the first `wrong` lines with wrong words) until the song ends.
+function finishSong(game: Game, id: string, wrong = 0) {
+  for (let i = 0; i < 100; i++) {
+    const run = game.getSongRun(id)!;
+    const words = i < wrong ? rightWordsNow(game, id).map(() => "nope") : rightWordsNow(game, id);
+    const result = game.answerSongLine(id, { line: run.line, words })!;
+    if (result.answer.finished) return result;
+  }
+  throw new Error("the song never ended");
+}
+
+describe("the Listening Room", () => {
+  it("starts a song next to the disco machine, with blanks but not the missing words", () => {
+    const game = listeningGame();
+    game.addPlayer("a");
+    const song = game.startSong("a", "good-morning-sun");
+    expect(song).toMatchObject({ songId: "good-morning-sun", line: 0, file: "good-morning-sun.mp3" });
+    expect(song!.lines[0].pieces).toEqual(["Good morning, sun, I ", null, " my eyes"]);
+    expect(JSON.stringify(song)).not.toContain("open");
+    expect(game.getSongRun("a")).toMatchObject({ songId: "good-morning-sun", line: 0, right: 0, total: 4 });
+  });
+
+  it("refuses a song away from the machine, a song that does not exist, and unknown players", () => {
+    const game = listeningGame();
+    game.addPlayer("a", { x: 4, y: 3 });
+    expect(game.isNearJukebox("a")).toBe(false);
+    expect(game.startSong("a", "good-morning-sun")).toBeUndefined();
+    game.addPlayer("b");
+    expect(game.startSong("b", "dragons")).toBeUndefined();
+    expect(game.startSong("b", 3)).toBeUndefined();
+    expect(game.startSong("nobody", "good-morning-sun")).toBeUndefined();
+  });
+
+  it("checks the words of a line, says the right ones, and moves to the next line with gaps", () => {
+    const game = listeningGame();
+    game.addPlayer("a");
+    game.startSong("a", "good-morning-sun");
+    const result = game.answerSongLine("a", { line: 0, words: ["Open"] })!;
+    expect(result.answer).toEqual({ line: 0, right: [true], words: ["open"], next: 2, score: 1, total: 4 });
+    expect(result.player).toBeUndefined();
+    const wrong = game.answerSongLine("a", { line: 2, words: ["cake"] })!;
+    expect(wrong.answer).toMatchObject({ right: [false], words: ["bread"], next: 4, score: 1 });
+  });
+
+  it("ignores answers for another line, bad answers, and answers outside a song", () => {
+    const game = listeningGame();
+    game.addPlayer("a");
+    expect(game.answerSongLine("a", { line: 0, words: ["open"] })).toBeUndefined();
+    game.startSong("a", "good-morning-sun");
+    for (const bad of [{ line: 2, words: ["bread"] }, { line: 0, words: [] }, { line: 0 }, "open", null]) {
+      expect(game.answerSongLine("a", bad)).toBeUndefined();
+    }
+    expect(game.getSongRun("a")).toMatchObject({ line: 0, right: 0 });
+  });
+
+  it("gives XP, gold and stars at the end, and keeps the best stars", () => {
+    const game = listeningGame();
+    game.addPlayer("a");
+    game.startSong("a", "good-morning-sun");
+    const perfect = finishSong(game, "a");
+    expect(perfect.answer.finished).toEqual({ stars: 3, best: 3, xp: SONG_XP, gold: 15 });
+    expect(perfect.player).toMatchObject({ xp: SONG_XP, gold: 15, songs: { "good-morning-sun": 3 } });
+    expect(game.getSongRun("a")).toBeUndefined();
+
+    game.startSong("a", "good-morning-sun");
+    const worse = finishSong(game, "a", 1); // 3 of 4 right
+    expect(worse.answer.finished).toEqual({ stars: 1, best: 3, xp: SONG_XP, gold: 5 });
+    expect(worse.player).toMatchObject({ xp: 2 * SONG_XP, gold: 20, songs: { "good-morning-sun": 3 } });
+  });
+
+  it(`costs ${MISTAKE_COST} sleep points for every wrong word, and tells everyone`, () => {
+    const game = listeningGame();
+    game.addPlayer("a");
+    game.startSong("a", "good-morning-sun");
+    game.answerSongLine("a", { line: 0, words: ["open"] });
+    const wrong = game.answerSongLine("a", { line: 2, words: ["cake"] })!;
+    expect(wrong.player?.sleep).toBe(100 - MISTAKE_COST);
+    expect(wrong.answer.tooTired).toBeUndefined();
+  });
+
+  it("stops the song when mistakes take the last sleep points: nothing is earned", () => {
+    const game = listeningGame();
+    game.addPlayer("a", { sleep: MISTAKE_COST });
+    game.startSong("a", "good-morning-sun");
+    const wrong = game.answerSongLine("a", { line: 0, words: ["shut"] })!;
+    expect(wrong.answer).toMatchObject({ right: [false], tooTired: true });
+    expect(wrong.player).toMatchObject({ sleep: 0, xp: 0, gold: 0, songs: {} });
+    expect(game.getSongRun("a")).toBeUndefined();
+  });
+
+  it("refuses a song to a student at 0 sleep points", () => {
+    const game = listeningGame();
+    game.addPlayer("a", { sleep: 0 });
+    expect(game.startSong("a", "good-morning-sun")).toBeUndefined();
+  });
+
+  it("reads aloud only lines the student has reached", () => {
+    const game = listeningGame();
+    game.addPlayer("a");
+    expect(game.hearSongLine("a", 0)).toBeUndefined(); // not playing
+    game.startSong("a", "good-morning-sun");
+    expect(game.hearSongLine("a", 0)).toBe("Good morning, sun, I open my eyes");
+    expect(game.hearSongLine("a", 1)).toBeUndefined(); // still on line 0
+  });
+
+  it("gives nothing for a song stopped before the end, and ends it when the student leaves", () => {
+    const game = listeningGame();
+    game.addPlayer("a");
+    game.startSong("a", "good-morning-sun");
+    game.answerSongLine("a", { line: 0, words: ["open"] });
+    expect(game.quitSong("a")).toBe(true);
+    expect(game.getPlayer("a")).toMatchObject({ xp: 0, gold: 0, songs: {} });
+    game.startSong("a", "good-morning-sun");
+    game.removePlayer("a");
+    expect(game.getSongRun("a")).toBeUndefined();
   });
 });

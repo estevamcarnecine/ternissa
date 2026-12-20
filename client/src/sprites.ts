@@ -14,7 +14,21 @@ import {
   type PartColors,
 } from "./spriteData";
 import { TREE_PALETTE, TREE_ROWS } from "./tileData";
-import { SHELF_HEIGHT, SHELF_WIDTH, TILE_PIXELS, lighten, shelfPixel, tileColor, type MapView } from "./tileArt";
+import {
+  EASEL_HEIGHT,
+  EASEL_WIDTH,
+  JUKEBOX_HEIGHT,
+  JUKEBOX_WIDTH,
+  jukeboxPixel,
+  SHELF_HEIGHT,
+  SHELF_WIDTH,
+  TILE_PIXELS,
+  easelPixel,
+  lighten,
+  shelfPixel,
+  tileColor,
+  type MapView,
+} from "./tileArt";
 
 const cache = new Map<string, HTMLCanvasElement>();
 
@@ -46,15 +60,17 @@ function cached(key: string, make: () => HTMLCanvasElement): HTMLCanvasElement {
   return sprite;
 }
 
-// A character in an outfit and colors, looking one way, in one step of the walk.
+// A character in an outfit and colors (and maybe an add-on), looking one way,
+// in one step of the walk.
 export function characterSprite(
   outfitId: string,
   colors: PartColors,
   facing: Facing,
   frame: Frame,
+  addonId = "none",
 ): HTMLCanvasElement {
-  const key = `${outfitId}/${colors.head}/${colors.body}/${colors.legs}/${colors.boots}/${facing}/${frame}`;
-  return cached(key, () => render(characterRows(outfitId, facing, frame), characterPalette(colors), true));
+  const key = `${outfitId}/${colors.head}/${colors.body}/${colors.legs}/${colors.boots}/${facing}/${frame}/${addonId}`;
+  return cached(key, () => render(characterRows(outfitId, facing, frame, addonId), characterPalette(colors), true));
 }
 
 export function petSprite(petId: string, facing: Facing): HTMLCanvasElement {
@@ -67,23 +83,38 @@ export function treeSprite(): HTMLCanvasElement {
   return cached("tree", () => render(TREE_ROWS, TREE_PALETTE));
 }
 
+// A picture made pixel by pixel from a function (undefined: see-through).
+function pixelPicture(width: number, height: number, pixel: (px: number, py: number) => string | undefined) {
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext("2d")!;
+  for (let py = 0; py < height; py++) {
+    for (let px = 0; px < width; px++) {
+      const color = pixel(px, py);
+      if (!color) continue; // see-through
+      ctx.fillStyle = color;
+      ctx.fillRect(px, py, 1, 1);
+    }
+  }
+  return canvas;
+}
+
 // A tall bookshelf (16 x 24), holding one of 4 sets of books.
 export function shelfSprite(variant: number): HTMLCanvasElement {
-  return cached(`shelf/${variant}`, () => {
-    const canvas = document.createElement("canvas");
-    canvas.width = SHELF_WIDTH;
-    canvas.height = SHELF_HEIGHT;
-    const ctx = canvas.getContext("2d")!;
-    for (let py = 0; py < SHELF_HEIGHT; py++) {
-      for (let px = 0; px < SHELF_WIDTH; px++) {
-        const color = shelfPixel(variant, px, py);
-        if (!color) continue; // see-through
-        ctx.fillStyle = color;
-        ctx.fillRect(px, py, 1, 1);
-      }
-    }
-    return canvas;
-  });
+  return cached(`shelf/${variant}`, () =>
+    pixelPicture(SHELF_WIDTH, SHELF_HEIGHT, (px, py) => shelfPixel(variant, px, py)),
+  );
+}
+
+// The lesson board: a chalkboard on an easel (16 x 24).
+export function easelSprite(): HTMLCanvasElement {
+  return cached("easel", () => pixelPicture(EASEL_WIDTH, EASEL_HEIGHT, easelPixel));
+}
+
+// The old disco machine in the Listening Room (16 x 24).
+export function jukeboxSprite(): HTMLCanvasElement {
+  return cached("jukebox", () => pixelPicture(JUKEBOX_WIDTH, JUKEBOX_HEIGHT, jukeboxPixel));
 }
 
 // The whole map as one picture, one pixel per art pixel (16 per tile).

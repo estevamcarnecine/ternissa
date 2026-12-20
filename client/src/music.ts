@@ -34,6 +34,7 @@ export class MusicPlayer {
   private info: MusicInfo | null = null;
   private receivedAt = 0;
   private wanted = false; // the player pressed a key or clicked, so we may play
+  private hushed = false; // a song is playing in the Listening Room
 
   constructor() {
     this.audio.loop = true;
@@ -61,8 +62,15 @@ export class MusicPlayer {
     return !this.audio.muted;
   }
 
+  // Quiet while a song plays in the Listening Room, then back on time.
+  setHushed(hushed: boolean): void {
+    this.hushed = hushed;
+    if (hushed) this.audio.pause();
+    else this.play();
+  }
+
   private play(): void {
-    if (!this.wanted || !this.info || !this.audio.paused) return;
+    if (!this.wanted || this.hushed || !this.info || !this.audio.paused) return;
     this.keepInTime(true);
     // If the browser still blocks the sound, try again at the next key or click.
     this.audio.play().catch(() => {});

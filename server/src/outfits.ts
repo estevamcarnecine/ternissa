@@ -4,7 +4,8 @@
 
 import type { Term } from "./map";
 
-export const OUTFIT_IDS = ["traveler", "guard", "student"] as const;
+// The first three are free; the Artist and the Graduate are bought in the shop (shop.ts).
+export const OUTFIT_IDS = ["traveler", "guard", "student", "artist", "graduate"] as const;
 export type OutfitId = (typeof OUTFIT_IDS)[number];
 
 export interface Outfit {
@@ -16,6 +17,8 @@ export const OUTFITS: readonly Outfit[] = [
   { id: "traveler", name: { en: "Traveler", pt: "Viajante" } },
   { id: "guard", name: { en: "Guard", pt: "Guarda" } },
   { id: "student", name: { en: "Student", pt: "Estudante" } },
+  { id: "artist", name: { en: "Artist", pt: "Artista" } }, // a beret
+  { id: "graduate", name: { en: "Graduate", pt: "Formando" } }, // a graduation cap
 ];
 
 // Every new character starts as a Traveler.

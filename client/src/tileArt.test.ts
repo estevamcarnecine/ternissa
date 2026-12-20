@@ -9,6 +9,13 @@ import {
   FLOWERS,
   GRASS,
   HALL,
+  JUKEBOX,
+  JUKEBOX_HEIGHT,
+  JUKEBOX_LIGHTS,
+  JUKEBOX_WIDTH,
+  LESSON_BOARD,
+  danceFloorColor,
+  jukeboxPixel,
   PATH,
   SHELF,
   TABLE,
@@ -18,6 +25,9 @@ import {
   WATER,
   SHELF_HEIGHT,
   SHELF_WIDTH,
+  EASEL_HEIGHT,
+  EASEL_WIDTH,
+  easelPixel,
   hasWindow,
   hash,
   isOpenTileKind,
@@ -178,7 +188,7 @@ describe("a little 3D", () => {
   });
 
   it("knows which tiles are tall", () => {
-    for (const kind of [WALL, BOARD, SHELF]) expect(isTallTile(kind)).toBe(true);
+    for (const kind of [WALL, BOARD, SHELF, LESSON_BOARD, JUKEBOX]) expect(isTallTile(kind)).toBe(true);
     for (const kind of [FLOOR, DESK, BED, GRASS, undefined]) expect(isTallTile(kind)).toBe(false);
   });
 
@@ -202,6 +212,54 @@ describe("a little 3D", () => {
     expect(shelfPixel(0, 8, 0)).toBeUndefined();
     expect(shelfPixel(0, 8, 23)).toBeUndefined(); // the floor shows under it
     for (const c of pixels) if (c) expect(c).toMatch(HEX);
+  });
+
+  it("makes the lesson board a tall easel with a green chalkboard and a gold star", () => {
+    expect(EASEL_WIDTH).toBe(16);
+    expect(EASEL_HEIGHT).toBe(24);
+    const pixels: (string | undefined)[] = [];
+    for (let py = 0; py < EASEL_HEIGHT; py++) for (let px = 0; px < EASEL_WIDTH; px++) pixels.push(easelPixel(px, py));
+    expect(pixels).toContain(ART.chalkboard);
+    expect(pixels).toContain(ART.chalk);
+    expect(pixels).toContain(ART.sun); // the star
+    expect(easelPixel(0, 5)).toBeUndefined(); // see-through beside the board
+    expect(easelPixel(8, 23)).toBeUndefined(); // the floor shows under it
+    expect(easelPixel(6, 18)).toBeUndefined(); // and between its legs
+    for (const c of pixels) if (c) expect(c).toMatch(HEX);
+  });
+
+  it("makes the disco machine a tall sprite with colored lights and a record, see-through around it", () => {
+    expect(JUKEBOX_WIDTH).toBe(16);
+    expect(JUKEBOX_HEIGHT).toBe(24);
+    const pixels: (string | undefined)[] = [];
+    for (let py = 0; py < JUKEBOX_HEIGHT; py++) for (let px = 0; px < JUKEBOX_WIDTH; px++) pixels.push(jukeboxPixel(px, py));
+    for (const light of JUKEBOX_LIGHTS) expect(pixels).toContain(light);
+    expect(pixels).toContain(ART.wood);
+    expect(jukeboxPixel(0, 12)).toBeUndefined(); // see-through beside it
+    expect(jukeboxPixel(1, 0)).toBeUndefined(); // around its round top
+    expect(jukeboxPixel(8, 23)).toBeUndefined(); // the floor shows under it
+    for (const c of pixels) if (c) expect(c).toMatch(HEX);
+  });
+
+  it("gives the Listening Room a dance floor of purple squares, some of them glowing", () => {
+    const listening: MapView = {
+      tileAt: () => FLOOR,
+      roomAt: () => ({ kind: "listening", area: { minX: 0, minY: 0, maxX: 20, maxY: 20 } }),
+    };
+    expect(tileColor(listening, 3, 3, 4, 4)).toBe(danceFloorColor(3, 3, 4, 4));
+    const colors = new Set<string>();
+    for (let ty = 0; ty < 20; ty++) for (let tx = 0; tx < 20; tx++) colors.add(danceFloorColor(tx, ty, 3, 3));
+    expect(colors.size).toBeGreaterThan(3); // two purples and some glowing squares
+    for (const c of colors) expect(c).toMatch(HEX);
+    expect(danceFloorColor(0, 0, 7, 3)).toBe(danceFloorColor(5, 2, 7, 10)); // the lines between squares
+  });
+
+  it("draws the floor and the easel's shadow under the lesson board, never walls", () => {
+    const room: MapView = { tileAt: (x, y) => [[FLOOR, LESSON_BOARD, FLOOR]][y]?.[x] };
+    const plain: MapView = { tileAt: (x, y) => [[FLOOR, FLOOR, FLOOR]][y]?.[x] };
+    expect(tileColor(room, 1, 0, 2, 2)).toBe(tileColor(plain, 1, 0, 2, 2)); // open floor in the top-left
+    expect(tileColor(room, 1, 0, 10, 14)).not.toBe(tileColor(plain, 1, 0, 10, 14)); // the shadow
+    expect(isOpenTileKind(LESSON_BOARD)).toBe(false); // pets cannot stand on it
   });
 
   it("gives the flower bed a raised wooden border", () => {

@@ -2,8 +2,8 @@ import { describe, expect, it } from "vitest";
 import { DEFAULT_OUTFIT, OUTFITS, OUTFIT_IDS, isOutfitId } from "./outfits";
 
 describe("outfits", () => {
-  it("has three outfits: Traveler, Guard and Student", () => {
-    expect(OUTFITS.map((o) => o.id)).toEqual(["traveler", "guard", "student"]);
+  it("has five outfits: Traveler, Guard, Student, Artist and Graduate", () => {
+    expect(OUTFITS.map((o) => o.id)).toEqual(["traveler", "guard", "student", "artist", "graduate"]);
     expect(OUTFITS.map((o) => o.id)).toEqual([...OUTFIT_IDS]);
   });
 
@@ -12,6 +12,8 @@ describe("outfits", () => {
       { en: "Traveler", pt: "Viajante" },
       { en: "Guard", pt: "Guarda" },
       { en: "Student", pt: "Estudante" },
+      { en: "Artist", pt: "Artista" },
+      { en: "Graduate", pt: "Formando" },
     ]);
   });
 

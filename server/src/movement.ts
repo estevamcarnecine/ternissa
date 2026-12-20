@@ -6,6 +6,12 @@ import { isWalkableTile, type TileMap } from "./map";
 
 export type Direction = "up" | "down" | "left" | "right";
 
+// Walking speed: holding an arrow key, the browser asks for one step every
+// STEP_MS (4 tiles a second). The server refuses steps that come much faster;
+// the small leeway is for internet delays that bunch two requests together.
+export const STEP_MS = 250;
+export const MIN_STEP_GAP_MS = 200;
+
 export interface Position {
   x: number;
   y: number;

@@ -1,7 +1,7 @@
-// The world map and the named places in it.
+// The world map and the named places in it: Ternissa University.
 //
 // The map is written as text, one string per row, so you can edit the
-// village by changing letters. parseMap turns the letters into tile numbers.
+// university by changing letters. parseMap turns the letters into tile numbers.
 
 import type { Position } from "./movement";
 
@@ -9,20 +9,38 @@ import type { Position } from "./movement";
 
 export const GRASS = 0;
 export const WALL = 1;
-export const FLOOR = 2; // inside buildings
-export const ROAD = 3;
-export const ROOF = 4; // little houses (solid, you cannot go in)
-export const FENCE = 5;
+export const FLOOR = 2; // wooden floor inside rooms
+export const PATH = 3; // garden paths
+export const FENCE = 5; // around the garden
 export const TREE = 6;
+export const HALL = 7; // stone floor of the hallways and the entrance hall
+export const DESK = 8;
+export const SHELF = 9; // library bookshelves
+export const TABLE = 10; // cafeteria tables
+export const BED = 11; // dormitory beds: right-click one to sleep in it (see sleep.ts)
+export const WATER = 12; // the garden pond
+export const BOARD = 13; // classroom chalkboards, on the wall
+export const FLOWERS = 14; // flower beds
+export const LESSON_BOARD = 15; // the easel where students open their lesson trail
+export const JUKEBOX = 16; // the old disco machine in the Listening Room
 
 export type Tile =
   | typeof GRASS
   | typeof WALL
   | typeof FLOOR
-  | typeof ROAD
-  | typeof ROOF
+  | typeof PATH
   | typeof FENCE
-  | typeof TREE;
+  | typeof TREE
+  | typeof HALL
+  | typeof DESK
+  | typeof SHELF
+  | typeof TABLE
+  | typeof BED
+  | typeof WATER
+  | typeof BOARD
+  | typeof FLOWERS
+  | typeof LESSON_BOARD
+  | typeof JUKEBOX;
 
 // A map is a list of rows. map[y][x] is the tile at column x, row y.
 export type TileMap = Tile[][];
@@ -32,14 +50,23 @@ export const LEGEND: Record<string, Tile> = {
   ".": GRASS,
   "#": WALL,
   _: FLOOR,
-  "=": ROAD,
-  R: ROOF,
+  "=": PATH,
   f: FENCE,
   T: TREE,
+  h: HALL,
+  d: DESK,
+  s: SHELF,
+  t: TABLE,
+  b: BED,
+  w: WATER,
+  B: BOARD,
+  "*": FLOWERS,
+  L: LESSON_BOARD,
+  J: JUKEBOX,
 };
 
 // Only these tiles can be walked on. Everything else blocks the way.
-const WALKABLE_TILES: readonly Tile[] = [GRASS, FLOOR, ROAD];
+const WALKABLE_TILES: readonly Tile[] = [GRASS, FLOOR, PATH, HALL, BED];
 
 export function isWalkableTile(tile: Tile): boolean {
   return WALKABLE_TILES.includes(tile);
@@ -62,36 +89,52 @@ export function parseMap(rows: readonly string[]): TileMap {
   });
 }
 
-// ---------- The world ----------
+// ---------- The university ----------
 
-//   #  wall      .  grass     =  road      _  floor (inside buildings)
-//   R  house roof (solid)     f  fence     T  tree (solid)
+//   #  wall        _  wooden floor     h  hallway floor
+//   B  chalkboard  d  desk             s  bookshelf      t  table
+//   b  bed         .  grass            =  path           f  fence
+//   T  tree        w  pond             *  flower bed
+//   L  lesson board (an easel: stand next to it to study)
+//   J  the disco machine (stand next to it to play a song)
+//
+// Top row of rooms: Classroom 1, Classroom 2 (with the lesson board), Library,
+// and in the east wing the Listening Room (with the disco machine).
+// Then the hallway. Bottom row: Cafeteria, Entrance Hall, Dormitory, and a
+// grass yard east of the dormitory.
+// The front door (bottom middle) opens onto the Garden.
 const WORLD_ROWS = [
-  "##############################",
-  "########..######..f..........#",
-  "##_____#..#____#..f..T.......#",
-  "##_____#..#____#..f......T...#",
-  "##_____#..#____#..f..........#",
-  "##_____#..##_###..f...T......#",
-  "####_###..........f.........T#",
-  "#==================..........#",
-  "#.......=.........f..........#",
-  "#RRR.RRR=.##_###..f..........#",
-  "#RRR.RRR=.#____#..f....T.....#",
-  "#.......=.#____#..f..........#",
-  "#.......=.#____#..f.....T....#",
-  "#RRR.RRR=.######..f..........#",
-  "#RRR.RRR=.........f..T.......#",
-  "#.......=.........f.......T..#",
-  "#.......=.RRR.RRR.f..........#",
-  "#.......=.RRR.RRR.f....T.....#",
-  "#.......=.........f..........#",
-  "##############################",
+  "###BBBBBB#####BBBBBB############################",
+  "#__________#__________#ssssssssssss#_____J_____#",
+  "#__________#L_________#____________#___________#",
+  "#_dd_dd_dd_#_dd_dd_dd_#_ss__ss__ss_#___________#",
+  "#__________#__________#____________#___________#",
+  "#_dd_dd_dd_#_dd_dd_dd_#_ss__ss__ss_#___________#",
+  "#__________#__________#____________#___________#",
+  "#####hh#########hh#########hh###########hh######",
+  "#hhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhh#",
+  "#hhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhh#",
+  "#######hh#######hhhhhh######hh##################",
+  "#______________#hhhhhh#b_b_b_b_b_b_#...........f",
+  "#_tt__tt__tt___#hhhhhh#____________#......T....f",
+  "#______________#hhhhhh#____________#...........f",
+  "#_tt__tt__tt___#hhhhhh#b_b_b_b_b_b_#..*........f",
+  "##################hh################...........f",
+  "f.................==..............T............f",
+  "f.T..****.........==..........T...........T....f",
+  "f.........T.......==...........................f",
+  "f..*..............==...........*.......*.......f",
+  "f..==============================..............f",
+  "f..=..........T.........=.wwwwww............T..f",
+  "fT.=.****...**..........=.wwwwww...............f",
+  "f..=....................=.wwwwww......T........f",
+  "f..======...T...........=........T.............f",
+  "ffffffffffffffffffffffffffffffffffffffffffffffff",
 ];
 
 export const worldMap: TileMap = parseMap(WORLD_ROWS);
-export const MAP_WIDTH = worldMap[0].length; // 30
-export const MAP_HEIGHT = worldMap.length; // 20
+export const MAP_WIDTH = worldMap[0].length; // 48
+export const MAP_HEIGHT = worldMap.length; // 26
 
 // ---------- Areas and places ----------
 
@@ -113,66 +156,87 @@ export interface Term {
   pt: string;
 }
 
-export type PlaceKind = "depot" | "bank" | "postOffice" | "house" | "huntingZone";
+export type PlaceKind = "classroom" | "library" | "listening" | "cafeteria" | "hall" | "dormitory" | "garden";
 
 export interface Place {
   id: string;
   kind: PlaceKind;
   name: Term;
-  area: Area; // the inside of a building, the roof of a house, or the open hunting area
+  area: Area; // the inside of the room, or the open garden
   sign: Position; // where the name is drawn, in tiles (halves allowed, to center it)
 }
 
-const HOUSE: Term = { en: "House", pt: "Casa" };
-
 export const PLACES: readonly Place[] = [
   {
-    id: "depot",
-    kind: "depot",
-    name: { en: "Depot", pt: "Depósito" },
-    area: { minX: 2, minY: 2, maxX: 6, maxY: 5 },
-    sign: { x: 4.5, y: 1.5 },
+    id: "classroom-1",
+    kind: "classroom",
+    name: { en: "Classroom 1", pt: "Sala de aula 1" },
+    area: { minX: 1, minY: 1, maxX: 10, maxY: 6 },
+    sign: { x: 2.5, y: 7.5 },
   },
   {
-    id: "bank",
-    kind: "bank",
-    name: { en: "Bank", pt: "Banco" },
-    area: { minX: 11, minY: 2, maxX: 14, maxY: 4 },
-    sign: { x: 13, y: 1.5 },
+    id: "classroom-2",
+    kind: "classroom",
+    name: { en: "Classroom 2", pt: "Sala de aula 2" },
+    area: { minX: 12, minY: 1, maxX: 21, maxY: 6 },
+    sign: { x: 13.5, y: 7.5 },
   },
   {
-    id: "post-office",
-    kind: "postOffice",
-    name: { en: "Post Office", pt: "Correios" },
-    area: { minX: 11, minY: 10, maxX: 14, maxY: 12 },
-    sign: { x: 13, y: 13.5 },
+    id: "library",
+    kind: "library",
+    name: { en: "Library", pt: "Biblioteca" },
+    area: { minX: 23, minY: 1, maxX: 34, maxY: 6 },
+    sign: { x: 31.5, y: 7.5 },
   },
-  { id: "house-1", kind: "house", name: HOUSE, area: { minX: 1, minY: 9, maxX: 3, maxY: 10 }, sign: { x: 2.5, y: 10 } },
-  { id: "house-2", kind: "house", name: HOUSE, area: { minX: 5, minY: 9, maxX: 7, maxY: 10 }, sign: { x: 6.5, y: 10 } },
-  { id: "house-3", kind: "house", name: HOUSE, area: { minX: 1, minY: 13, maxX: 3, maxY: 14 }, sign: { x: 2.5, y: 14 } },
-  { id: "house-4", kind: "house", name: HOUSE, area: { minX: 5, minY: 13, maxX: 7, maxY: 14 }, sign: { x: 6.5, y: 14 } },
-  { id: "house-5", kind: "house", name: HOUSE, area: { minX: 10, minY: 16, maxX: 12, maxY: 17 }, sign: { x: 11.5, y: 17 } },
-  { id: "house-6", kind: "house", name: HOUSE, area: { minX: 14, minY: 16, maxX: 16, maxY: 17 }, sign: { x: 15.5, y: 17 } },
   {
-    id: "hunting-zone",
-    kind: "huntingZone",
-    name: { en: "Hunting Zone", pt: "Zona de Caça" },
-    area: { minX: 19, minY: 1, maxX: 28, maxY: 18 },
-    sign: { x: 24, y: 1.5 },
+    id: "listening-room",
+    kind: "listening",
+    name: { en: "Listening Room", pt: "Sala de escuta" },
+    area: { minX: 36, minY: 1, maxX: 46, maxY: 6 },
+    sign: { x: 44, y: 7.5 },
+  },
+  {
+    id: "cafeteria",
+    kind: "cafeteria",
+    name: { en: "Cafeteria", pt: "Refeitório" },
+    area: { minX: 1, minY: 11, maxX: 14, maxY: 14 },
+    sign: { x: 4, y: 10.5 },
+  },
+  {
+    id: "entrance-hall",
+    kind: "hall",
+    name: { en: "Entrance Hall", pt: "Hall de entrada" },
+    area: { minX: 16, minY: 11, maxX: 21, maxY: 14 },
+    sign: { x: 15.5, y: 15.5 },
+  },
+  {
+    id: "dormitory",
+    kind: "dormitory",
+    name: { en: "Dormitory", pt: "Dormitório" },
+    area: { minX: 23, minY: 11, maxX: 34, maxY: 14 },
+    sign: { x: 32, y: 10.5 },
+  },
+  {
+    id: "garden",
+    kind: "garden",
+    name: { en: "Garden", pt: "Jardim" },
+    area: { minX: 1, minY: 16, maxX: 46, maxY: 24 },
+    sign: { x: 8, y: 18.5 },
   },
 ];
 
-function placeArea(kind: PlaceKind): Area {
-  const place = PLACES.find((p) => p.kind === kind);
-  if (!place) throw new Error(`no place of kind ${kind}`);
-  return place.area;
+// Where new students appear: in Classroom 2, right next to the lesson board,
+// so the first thing they see is their first lesson.
+export const START_POSITION: Position = { x: 13, y: 2 };
+
+// Every tile of one kind in the map, in reading order (left to right, top to bottom).
+export function tilesOf(map: TileMap, kind: Tile): Position[] {
+  const found: Position[] = [];
+  map.forEach((row, y) => row.forEach((tile, x) => tile === kind && found.push({ x, y })));
+  return found;
 }
 
-// The protection zone is the inside of the depot.
-export const PROTECTION_ZONE: Area = placeArea("depot");
-// Creatures live here and never leave it.
-export const HUNTING_ZONE: Area = placeArea("huntingZone");
-
-// Where new characters appear (inside the depot), and where the creature appears.
-export const START_POSITION: Position = { x: 4, y: 3 };
-export const MONSTER_SPAWN: Position = { x: 24, y: 10 };
+// Every bed in the map.
+export function bedsIn(map: TileMap): Position[] {
+  return tilesOf(map, BED);
+}

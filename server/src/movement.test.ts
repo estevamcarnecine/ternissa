@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { tryMove, isWalkable } from "./movement";
-import { FENCE, FLOOR, ROAD, ROOF, TREE, type TileMap } from "./map";
+import { BED, DESK, FENCE, FLOOR, HALL, PATH, SHELF, TABLE, TREE, WATER, type TileMap } from "./map";
 
 // A tiny 3x3 test map: one grass tile in the middle, a wall on its right,
 // and the rest grass. Small maps make tests easy to read.
@@ -72,12 +72,9 @@ describe("isWalkable", () => {
     expect(isWalkable(testMap, { x: 0, y: 3 })).toBe(false);
   });
 
-  it("is true for floor and road, false for roof, fence and tree", () => {
-    const tiles: TileMap = [[FLOOR, ROAD, ROOF, FENCE, TREE]];
-    expect(isWalkable(tiles, { x: 0, y: 0 })).toBe(true);
-    expect(isWalkable(tiles, { x: 1, y: 0 })).toBe(true);
-    expect(isWalkable(tiles, { x: 2, y: 0 })).toBe(false);
-    expect(isWalkable(tiles, { x: 3, y: 0 })).toBe(false);
-    expect(isWalkable(tiles, { x: 4, y: 0 })).toBe(false);
+  it("is true for floor, hall, path and beds; false for furniture, water, fences and trees", () => {
+    const tiles: TileMap = [[FLOOR, HALL, PATH, BED, DESK, SHELF, TABLE, WATER, FENCE, TREE]];
+    const walkable = tiles[0].map((_, x) => isWalkable(tiles, { x, y: 0 }));
+    expect(walkable).toEqual([true, true, true, true, false, false, false, false, false, false]);
   });
 });

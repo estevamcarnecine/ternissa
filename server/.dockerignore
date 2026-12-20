@@ -10,5 +10,8 @@ src/**/*.test.ts
 Dockerfile
 .dockerignore
 *.log
+
+# The local database (the container keeps its own in a volume).
+data
 .env
 .env.*

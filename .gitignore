@@ -33,3 +33,12 @@ Thumbs.db
 # Caches
 .cache/
 .eslintcache
+
+# Music files (too big for git, see the README)
+client/public/music/
+# The Listening Room songs (made with an AI music tool, see the README)
+client/public/songs/
+/music.mp4
+
+# The database with the saved players (see the README)
+server/data/

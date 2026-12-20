@@ -1,27 +1,36 @@
-// Tests for the village map and its places.
+// Tests for the university map and its places.
 
 import { describe, expect, it } from "vitest";
 import {
+  BED,
+  BOARD,
+  DESK,
   FENCE,
   FLOOR,
+  FLOWERS,
   GRASS,
-  HUNTING_ZONE,
+  HALL,
+  JUKEBOX,
+  LESSON_BOARD,
   MAP_HEIGHT,
   MAP_WIDTH,
-  MONSTER_SPAWN,
+  PATH,
   PLACES,
-  PROTECTION_ZONE,
-  ROAD,
-  ROOF,
+  SHELF,
   START_POSITION,
+  TABLE,
   TREE,
   WALL,
+  WATER,
+  bedsIn,
   isInArea,
   parseMap,
+  tilesOf,
   worldMap,
   type Area,
 } from "./map";
 import { STEPS, isWalkable, type Position } from "./movement";
+import { NPCS } from "./npcs";
 
 // Every tile someone could walk to from `start` (a flood fill).
 function reachableFrom(start: Position): Set<string> {
@@ -55,7 +64,9 @@ function place(id: string) {
 
 describe("parseMap", () => {
   it("turns each letter into the right tile", () => {
-    expect(parseMap([".#_=RfT"])).toEqual([[GRASS, WALL, FLOOR, ROAD, ROOF, FENCE, TREE]]);
+    expect(parseMap([".#_=fThdstbwB*LJ"])).toEqual([
+      [GRASS, WALL, FLOOR, PATH, FENCE, TREE, HALL, DESK, SHELF, TABLE, BED, WATER, BOARD, FLOWERS, LESSON_BOARD, JUKEBOX],
+    ]);
   });
 
   it("refuses an unknown letter, so typos are caught", () => {
@@ -68,10 +79,10 @@ describe("parseMap", () => {
 });
 
 describe("the world map", () => {
-  it("is 30 tiles wide and 20 tiles tall", () => {
-    expect(MAP_WIDTH).toBe(30);
-    expect(MAP_HEIGHT).toBe(20);
-    for (const row of worldMap) expect(row).toHaveLength(30);
+  it("is 48 tiles wide and 26 tiles tall", () => {
+    expect(MAP_WIDTH).toBe(48);
+    expect(MAP_HEIGHT).toBe(26);
+    for (const row of worldMap) expect(row).toHaveLength(48);
   });
 
   it("is closed all around the edge", () => {
@@ -86,51 +97,87 @@ describe("the world map", () => {
   });
 });
 
-describe("the village", () => {
+describe("the university", () => {
   const reachable = reachableFrom(START_POSITION);
   const canReach = (p: Position) => reachable.has(`${p.x},${p.y}`);
 
-  it("starts characters inside the depot, which is the protection zone", () => {
-    expect(PROTECTION_ZONE).toEqual(place("depot").area);
-    expect(isInArea(PROTECTION_ZONE, START_POSITION)).toBe(true);
-    for (const tile of tilesIn(PROTECTION_ZONE)) expect(worldMap[tile.y][tile.x]).toBe(FLOOR);
+  it("starts students in Classroom 2, on the floor right next to the lesson board", () => {
+    expect(isInArea(place("classroom-2").area, START_POSITION)).toBe(true);
+    expect(worldMap[START_POSITION.y][START_POSITION.x]).toBe(FLOOR);
+    const board = tilesOf(worldMap, LESSON_BOARD)[0];
+    expect(Math.max(Math.abs(board.x - START_POSITION.x), Math.abs(board.y - START_POSITION.y))).toBe(1);
   });
 
-  it("lets you walk from the depot into the bank and the post office", () => {
-    for (const id of ["bank", "post-office"]) {
-      for (const tile of tilesIn(place(id).area)) {
-        expect(worldMap[tile.y][tile.x]).toBe(FLOOR);
-        expect(canReach(tile)).toBe(true);
-      }
+  it("lets you walk from the start to every open tile of every room and the garden", () => {
+    for (const p of PLACES) {
+      const open = tilesIn(p.area).filter((t) => isWalkable(worldMap, t));
+      expect(open.length, p.id).toBeGreaterThan(0);
+      for (const tile of open) expect(canReach(tile), `${p.id} ${tile.x},${tile.y}`).toBe(true);
     }
   });
 
-  it("has six solid houses", () => {
-    const houses = PLACES.filter((p) => p.kind === "house");
-    expect(houses).toHaveLength(6);
-    for (const house of houses) {
-      for (const tile of tilesIn(house.area)) expect(worldMap[tile.y][tile.x]).toBe(ROOF);
+  it("has two classrooms, a library, a listening room, a cafeteria, a dormitory and a garden", () => {
+    expect(PLACES.map((p) => p.kind).sort()).toEqual(
+      ["cafeteria", "classroom", "classroom", "dormitory", "garden", "hall", "library", "listening"],
+    );
+  });
+
+  it("has desks in the classrooms, shelves in the library and tables in the cafeteria", () => {
+    const has = (id: string, tile: number) => tilesIn(place(id).area).some((t) => worldMap[t.y][t.x] === tile);
+    expect(has("classroom-1", DESK)).toBe(true);
+    expect(has("classroom-2", DESK)).toBe(true);
+    expect(has("library", SHELF)).toBe(true);
+    expect(has("cafeteria", TABLE)).toBe(true);
+    expect(has("garden", WATER)).toBe(true);
+  });
+
+  it("has beds only in the dormitory, and you can reach them all", () => {
+    const beds = bedsIn(worldMap);
+    expect(beds.length).toBeGreaterThanOrEqual(6);
+    for (const bed of beds) {
+      expect(isInArea(place("dormitory").area, bed)).toBe(true);
+      expect(canReach(bed)).toBe(true);
     }
   });
 
-  it("lets you walk from the depot into the hunting zone", () => {
-    const huntingTiles = tilesIn(HUNTING_ZONE).filter((t) => isWalkable(worldMap, t));
-    expect(huntingTiles.length).toBeGreaterThan(0);
-    for (const tile of huntingTiles) expect(canReach(tile)).toBe(true);
+  it("has one lesson board, in Classroom 2, that you can walk up to", () => {
+    const boards = tilesOf(worldMap, LESSON_BOARD);
+    expect(boards).toHaveLength(1);
+    expect(isInArea(place("classroom-2").area, boards[0])).toBe(true);
+    expect(isWalkable(worldMap, boards[0])).toBe(false); // you stand next to it, not on it
+    const reachable = reachableFrom(START_POSITION);
+    const neighbors = Object.values(STEPS).map((s) => `${boards[0].x + s.x},${boards[0].y + s.y}`);
+    expect(neighbors.some((tile) => reachable.has(tile))).toBe(true);
   });
 
-  it("separates the hunting zone with a fence, open only at the gate on the road", () => {
-    const fenceX = HUNTING_ZONE.minX - 1;
-    for (let y = HUNTING_ZONE.minY; y <= HUNTING_ZONE.maxY; y++) {
-      const tile = worldMap[y][fenceX];
-      if (y === 7) expect(tile).toBe(ROAD); // the gate
-      else expect(tile).toBe(FENCE);
+  it("has one disco machine, in the Listening Room, that you can walk up to", () => {
+    const machines = tilesOf(worldMap, JUKEBOX);
+    expect(machines).toHaveLength(1);
+    expect(isInArea(place("listening-room").area, machines[0])).toBe(true);
+    expect(isWalkable(worldMap, machines[0])).toBe(false); // you stand next to it, not on it
+    const neighbors = Object.values(STEPS).map((s) => ({ x: machines[0].x + s.x, y: machines[0].y + s.y }));
+    expect(neighbors.some(canReach)).toBe(true);
+  });
+
+  it("keeps the old rooms where they were, so saved places stay right", () => {
+    expect(place("classroom-1").area).toEqual({ minX: 1, minY: 1, maxX: 10, maxY: 6 });
+    expect(place("dormitory").area).toEqual({ minX: 23, minY: 11, maxX: 34, maxY: 14 });
+    expect(tilesOf(worldMap, LESSON_BOARD)).toEqual([{ x: 12, y: 2 }]);
+  });
+
+  it("puts every NPC on an open tile you can walk up to, not on a bed", () => {
+    for (const npc of NPCS) {
+      expect(isWalkable(worldMap, npc.position), npc.id).toBe(true);
+      expect(canReach(npc.position), npc.id).toBe(true);
+      expect(worldMap[npc.position.y][npc.position.x]).not.toBe(BED);
+      expect(npc.position).not.toEqual(START_POSITION);
     }
   });
 
-  it("puts the creature's spawn point inside the hunting zone, on open ground", () => {
-    expect(isInArea(HUNTING_ZONE, MONSTER_SPAWN)).toBe(true);
-    expect(isWalkable(worldMap, MONSTER_SPAWN)).toBe(true);
+  it("puts each NPC in the room their quest says", () => {
+    expect(isInArea(place("classroom-1").area, NPCS.find((n) => n.id === "teacher-nilo")!.position)).toBe(true);
+    expect(isInArea(place("library").area, NPCS.find((n) => n.id === "librarian-ivy")!.position)).toBe(true);
+    expect(isInArea(place("cafeteria").area, NPCS.find((n) => n.id === "cook-bruno")!.position)).toBe(true);
   });
 });
 
@@ -143,11 +190,14 @@ describe("place names", () => {
   });
 
   it("uses the agreed words", () => {
-    expect(place("depot").name).toEqual({ en: "Depot", pt: "Depósito" });
-    expect(place("bank").name).toEqual({ en: "Bank", pt: "Banco" });
-    expect(place("post-office").name).toEqual({ en: "Post Office", pt: "Correios" });
-    expect(place("house-1").name).toEqual({ en: "House", pt: "Casa" });
-    expect(place("hunting-zone").name).toEqual({ en: "Hunting Zone", pt: "Zona de Caça" });
+    expect(place("classroom-1").name).toEqual({ en: "Classroom 1", pt: "Sala de aula 1" });
+    expect(place("classroom-2").name).toEqual({ en: "Classroom 2", pt: "Sala de aula 2" });
+    expect(place("library").name).toEqual({ en: "Library", pt: "Biblioteca" });
+    expect(place("cafeteria").name).toEqual({ en: "Cafeteria", pt: "Refeitório" });
+    expect(place("entrance-hall").name).toEqual({ en: "Entrance Hall", pt: "Hall de entrada" });
+    expect(place("dormitory").name).toEqual({ en: "Dormitory", pt: "Dormitório" });
+    expect(place("garden").name).toEqual({ en: "Garden", pt: "Jardim" });
+    expect(place("listening-room").name).toEqual({ en: "Listening Room", pt: "Sala de escuta" });
   });
 
   it("every place and its sign are inside the map", () => {

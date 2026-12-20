@@ -22,6 +22,7 @@
 //   flowers  a raised flower bed with a wooden border
 //   fence    wooden posts and rails that join their neighbors
 //   tree     grass with a shadow (the tree itself is a sprite, see tileData.ts)
+//   jukebox  the floor under the old disco machine (the machine is a sprite, see jukeboxPixel)
 // Pure functions only, so tests can check them without a browser.
 
 import { darken } from "./spriteData";
@@ -43,6 +44,8 @@ export const BED = 11;
 export const WATER = 12;
 export const BOARD = 13;
 export const FLOWERS = 14;
+export const LESSON_BOARD = 15; // the easel where students open their lesson trail
+export const JUKEBOX = 16; // the old disco machine in the Listening Room
 
 // The tiles people can stand on, the same as on the server. The client only
 // uses this for looks (where a pet may walk); the server decides for players.
@@ -169,12 +172,13 @@ export interface MapView {
   tileAt(x: number, y: number): number | undefined; // undefined: off the map
   // Which room a tile is in (the places the server sends), if any. Rooms
   // get their own floor: honey wood in classrooms, dark wood and a rug in the
-  // library, checkered tiles in the cafeteria, a soft carpet in the dormitory.
+  // library, checkered tiles in the cafeteria, a soft carpet in the dormitory,
+  // a dance floor in the Listening Room.
   roomAt?(x: number, y: number): Room | undefined;
 }
 
 export interface Room {
-  kind: string; // "classroom", "library", "cafeteria", "hall", "dormitory" or "garden"
+  kind: string; // "classroom", "library", "listening", "cafeteria", "hall", "dormitory" or "garden"
   area: { minX: number; minY: number; maxX: number; maxY: number };
 }
 
@@ -305,6 +309,8 @@ function floorColor(view: MapView, tx: number, ty: number, px: number, py: numbe
       return cafeteriaTile(tx, ty, px, py);
     case "dormitory":
       return carpetColor(tx, ty, px, py);
+    case "listening":
+      return danceFloorColor(tx, ty, px, py);
     case "library":
       return rugColor(room, tx, ty, px, py) ?? plankColor(ART.libraryPlank, ART.libraryPlankLight, ART.libraryPlankSeam, tx, ty, px, py);
     default:
@@ -338,7 +344,7 @@ function isWallKind(kind: number | undefined): boolean {
 }
 
 // Tall things cast a shadow on the ground below them and to their right.
-const TALL_TILES: readonly number[] = [WALL, BOARD, SHELF];
+const TALL_TILES: readonly number[] = [WALL, BOARD, SHELF, LESSON_BOARD, JUKEBOX];
 export function isTallTile(kind: number | undefined): boolean {
   return kind !== undefined && TALL_TILES.includes(kind);
 }
@@ -665,6 +671,125 @@ export function shelfVariant(tx: number, ty: number): number {
   return Math.floor(hash(tx, ty, 37) * 4);
 }
 
+// ---------- The lesson board ----------
+
+export const EASEL_WIDTH = 16;
+export const EASEL_HEIGHT = 24; // taller than its tile, like the bookshelves
+
+// The color of pixel (px, py) of the lesson board: a small green chalkboard
+// on a wooden easel, with a gold star and some chalk writing on it.
+// Undefined where it is see-through. The bottom row sits on the tile's bottom.
+export function easelPixel(px: number, py: number): string | undefined {
+  // The board in its wooden frame.
+  if (px >= 2 && px <= 13 && py >= 1 && py <= 12) {
+    if (py === 1) return ART.woodLight; // the lit top of the frame
+    if (px === 13 || py === 12) return ART.woodDark; // the frame's shadow side
+    if (px === 2) return ART.wood;
+    if (py === 2 || px === 3) return ART.chalkboardDark; // the frame's shadow on the board
+    const star = (py === 3 && (px === 7 || px === 8)) || (py === 4 && px >= 5 && px <= 10) || (py === 5 && px >= 6 && px <= 9) || (py === 6 && (px === 6 || px === 9));
+    if (star) return ART.sun;
+    if (py === 8 && px >= 4 && px <= 11 && px !== 7) return ART.chalk; // two chalk words
+    if (py === 10 && px >= 4 && px <= 9 && px !== 6) return ART.chalk;
+    return ART.chalkboard;
+  }
+  // The chalk tray, with a stick of chalk on it.
+  if (py === 13 && px >= 1 && px <= 14) return px >= 4 && px <= 5 ? ART.chalk : ART.woodLight;
+  if (py === 14 && px >= 1 && px <= 14) return ART.woodDark;
+  // Three legs: two in front, spreading out, and one behind in the middle.
+  if (py >= 15 && py <= 22) {
+    const spread = py >= 19 ? 1 : 0;
+    if (px === 3 - spread) return ART.woodLight;
+    if (px === 4 - spread) return ART.wood;
+    if (px === 11 + spread) return ART.wood;
+    if (px === 12 + spread) return ART.woodDark;
+    if ((px === 7 || px === 8) && py <= 20) return darken(ART.woodDark, 0.75);
+  }
+  return undefined;
+}
+
+// The floor under the easel, with the easel's shadow (light from the top-left).
+function easelGroundColor(view: MapView, tx: number, ty: number, px: number, py: number): string {
+  const floor = floorColor(view, tx, ty, px, py);
+  return shadowed(floor, inside(px, py, 5, 15, 13, 15) || (px >= 14 && py >= 6));
+}
+
+// ---------- The Listening Room ----------
+
+// The dance floor: big squares in two deep purples, and now and then a
+// square that glows in a party color, like an old disco.
+const DANCE = {
+  dark: "#3d2f5c",
+  light: "#4b3a70",
+  seam: "#2c2145",
+  glow: ["#c75a8a", "#4fb3a0", "#d9a93f", "#5b7fd1"],
+};
+
+export function danceFloorColor(tx: number, ty: number, px: number, py: number): string {
+  if (px % 8 === 7 || py % 8 === 7) return DANCE.seam; // the lines between the squares
+  const sx = tx * 2 + (px >= 8 ? 1 : 0); // which square, counted over the whole map
+  const sy = ty * 2 + (py >= 8 ? 1 : 0);
+  if (hash(sx, sy, 41) < 0.11) {
+    // About one square in nine glows.
+    const glow = DANCE.glow[Math.floor(hash(sx, sy, 42) * DANCE.glow.length)];
+    return px % 8 === 0 || py % 8 === 0 ? lighten(glow, 1.2) : glow; // a lit edge on the top-left
+  }
+  return (sx + sy) % 2 === 0 ? DANCE.dark : DANCE.light;
+}
+
+export const JUKEBOX_WIDTH = 16;
+export const JUKEBOX_HEIGHT = 24; // taller than its tile, like the easel
+
+// The old disco machine: a round wooden top with a ring of colored lights,
+// a glass window with a record inside, a speaker grille, and a dark base.
+export const JUKEBOX_LIGHTS = ["#ff6f9c", "#ffd166", "#5ee0c1", "#6fa8ff"];
+const JUKEBOX_ART = {
+  glass: "#2a2440",
+  glassShine: "#4a4370",
+  record: "#16131f",
+  label: "#e0524a",
+  grille: "#5a3a22",
+  grilleLight: "#e0b04a",
+  base: "#3a2618",
+};
+
+export function jukeboxPixel(px: number, py: number): string | undefined {
+  if (px < 1 || px > 14 || py > 22) return undefined;
+  // The round top: an arch that is narrower the higher it goes.
+  if (py < 7) {
+    const dx = (px - 7.5) / 6.5;
+    const dy = (py - 7) / 6.5;
+    const d = dx * dx + dy * dy;
+    if (d > 1) return undefined;
+    if (d > 0.62) return JUKEBOX_LIGHTS[Math.floor((px + py) / 3) % JUKEBOX_LIGHTS.length]; // the ring of lights
+    return px < 6 ? ART.woodLight : ART.wood;
+  }
+  // The sides: lit on the left, in shadow on the right (light from the top-left).
+  if (px === 1) return ART.woodLight;
+  if (px === 14) return ART.woodDark;
+  // The glass window with a record inside.
+  if (py >= 7 && py <= 12 && px >= 4 && px <= 11) {
+    const rx = px - 7.5;
+    const ry = py - 9.5;
+    if (rx * rx + ry * ry <= 1.3) return JUKEBOX_ART.label;
+    if (rx * rx + ry * ry <= 6.5) return JUKEBOX_ART.record;
+    if (py === 7 || px === 4) return JUKEBOX_ART.glassShine;
+    return JUKEBOX_ART.glass;
+  }
+  // Two buttons under the window.
+  if (py === 13 && (px === 5 || px === 10)) return JUKEBOX_LIGHTS[px === 5 ? 0 : 2];
+  // The speaker grille.
+  if (py >= 15 && py <= 19 && px >= 3 && px <= 12) return px % 2 === 0 ? JUKEBOX_ART.grilleLight : JUKEBOX_ART.grille;
+  // The dark base.
+  if (py >= 21) return JUKEBOX_ART.base;
+  return ART.wood;
+}
+
+// The floor under the disco machine, with its shadow (light from the top-left).
+function jukeboxGroundColor(view: MapView, tx: number, ty: number, px: number, py: number): string {
+  const floor = floorColor(view, tx, ty, px, py);
+  return shadowed(floor, px >= 15 && py >= 4);
+}
+
 function fenceColor(view: MapView, tx: number, ty: number, px: number, py: number): string {
   const fence = (dx: number, dy: number) => view.tileAt(tx + dx, ty + dy) === FENCE;
   const up = fence(0, -1);
@@ -724,6 +849,12 @@ export function tileColor(view: MapView, tx: number, ty: number, px: number, py:
       break;
     case SHELF:
       color = shelfGroundColor(view, tx, ty, px, py);
+      break;
+    case LESSON_BOARD:
+      color = easelGroundColor(view, tx, ty, px, py);
+      break;
+    case JUKEBOX:
+      color = jukeboxGroundColor(view, tx, ty, px, py);
       break;
     case TABLE:
       color = tableColor(view, tx, ty, px, py);

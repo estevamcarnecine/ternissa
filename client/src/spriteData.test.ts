@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
+  ADDON_COLORS,
   PET_PALETTES,
+  isKnownAddon,
   SPRITE_SIZE,
   characterPalette,
   characterRows,
@@ -11,8 +13,9 @@ import {
   type Frame,
 } from "./spriteData";
 
-const OUTFITS = ["traveler", "guard", "student"];
-const PETS = ["cat", "dog", "bunny"];
+const OUTFITS = ["traveler", "guard", "student", "artist", "graduate"];
+const PETS = ["cat", "dog", "bunny", "fox", "owl"];
+const ADDONS = ["glasses", "scarf", "backpack", "crown"];
 const FACINGS: Facing[] = ["up", "down", "left", "right"];
 const FRAMES: Frame[] = ["stand", "walkA", "walkB"];
 const SOME_COLORS = { head: "#3f9a63", body: "#ee8a3c", legs: "#3d67b8", boots: "#7a4a2a" };
@@ -46,7 +49,7 @@ describe("character sprites", () => {
 
   it("give each outfit its own head shape", () => {
     const heads = OUTFITS.map((outfit) => characterRows(outfit, "down", "stand").slice(0, 9).join());
-    expect(new Set(heads).size).toBe(3);
+    expect(new Set(heads).size).toBe(OUTFITS.length);
   });
 
   it("look right as the mirror of looking left", () => {
@@ -91,12 +94,53 @@ describe("pet sprites", () => {
 
   it("look different from each other", () => {
     const fronts = PETS.map((pet) => petRows(pet, "down").join());
-    expect(new Set(fronts).size).toBe(3);
+    expect(new Set(fronts).size).toBe(PETS.length);
   });
 
   it("look right as the mirror of looking left", () => {
     const left = petRows("dog", "left");
     expect(petRows("dog", "right")).toEqual(left.map((row) => [...row].reverse().join("")));
+  });
+});
+
+describe("add-ons", () => {
+  it("keep every character 16 x 16 and only use letters that have a color", () => {
+    const palette = characterPalette(SOME_COLORS);
+    for (const addon of ADDONS) {
+      for (const outfit of OUTFITS) {
+        for (const facing of FACINGS) {
+          const rows = characterRows(outfit, facing, "stand", addon);
+          expect(isSquare(rows)).toBe(true);
+          expect(usesOnly(rows, palette)).toBe(true);
+        }
+      }
+    }
+  });
+
+  it("show on the character, each in its own way", () => {
+    const plain = characterRows("student", "down", "stand").join();
+    const worn = ADDONS.map((addon) => characterRows("student", "down", "stand", addon).join());
+    for (const rows of worn) expect(rows).not.toBe(plain);
+    expect(new Set(worn).size).toBe(ADDONS.length);
+    // A backpack is mostly seen from behind.
+    expect(characterRows("student", "up", "stand", "backpack")).not.toEqual(characterRows("student", "up", "stand"));
+  });
+
+  it("change nothing for 'none' or an unknown add-on", () => {
+    const plain = characterRows("guard", "left", "walkA");
+    expect(characterRows("guard", "left", "walkA", "none")).toEqual(plain);
+    expect(characterRows("guard", "left", "walkA", "cape")).toEqual(plain);
+    expect(isKnownAddon("scarf")).toBe(true);
+    expect(isKnownAddon("none")).toBe(false);
+  });
+
+  it("look right as the mirror of looking left", () => {
+    const left = characterRows("artist", "left", "stand", "backpack");
+    expect(characterRows("artist", "right", "stand", "backpack")).toEqual(left.map((row) => [...row].reverse().join("")));
+  });
+
+  it("have fixed colors that are real hex colors", () => {
+    for (const color of Object.values(ADDON_COLORS)) expect(color).toMatch(/^#[0-9a-f]{6}$/);
   });
 });
 

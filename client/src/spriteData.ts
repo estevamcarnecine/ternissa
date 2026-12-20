@@ -1,4 +1,4 @@
-// The pixel art for characters, pets and the creature, written as text.
+// The pixel art for characters, pets and add-ons, written as text.
 // Every sprite is 16 x 16 pixels, and each letter is one pixel.
 //
 // Characters:
@@ -7,6 +7,9 @@
 //   h  hair under a hat     s  skin          e  eyes
 //   c  body color           d  body shadow (a darker body color)
 //   p  legs color           b  boots color
+//   t  the gold tassel of the graduation cap
+//
+// Add-ons are drawn on top (see ADDONS below), with their own fixed colors.
 //
 // The outfit decides the SHAPE of the head (cap, helmet or hair). The player's
 // colors decide what color the head, body, legs and boots are.
@@ -145,10 +148,88 @@ const STUDENT_HEAD: HeadSet = {
   ],
 };
 
+// Artist: a soft beret, tilted to one side, with a little stem on top.
+// prettier-ignore
+const ARTIST_HEAD: HeadSet = {
+  down: [
+    "........o.......",
+    ".....ooooooo....",
+    "...ooaaaaaaaoo..",
+    "..oaaaaaaaaaaao.",
+    "..ohhhhhhhhhho..",
+    "..ohssssssssho..",
+    "..ohsessssesho..",
+    "..ohssssssssho..",
+    "...osssssssso...",
+  ],
+  up: [
+    "........o.......",
+    ".....ooooooo....",
+    "...ooaaaaaaaoo..",
+    "..oaaaaaaaaaaao.",
+    "..ohhhhhhhhhho..",
+    "..ohhhhhhhhhho..",
+    "..ohhhhhhhhhho..",
+    "..ohhhhhhhhhho..",
+    "...ohhhhhhhho...",
+  ],
+  left: [
+    ".......o........",
+    "....ooooooo.....",
+    "..ooaaaaaaaoo...",
+    ".oaaaaaaaaaaao..",
+    "..ohhhhhhhhhho..",
+    "..osssssshhhho..",
+    "..osesssshhhho..",
+    "..ossssssshhho..",
+    "...osssssssho...",
+  ],
+};
+
+// Graduate: a flat square graduation cap with a gold tassel.
+// prettier-ignore
+const GRADUATE_HEAD: HeadSet = {
+  down: [
+    "................",
+    "..oooooooooooo..",
+    ".oaaaaaaaaaaaaao",
+    "..oooaaaaaaooot.",
+    "..ohhhhhhhhhhot.",
+    "..ohssssssssho..",
+    "..ohsessssesho..",
+    "..ohssssssssho..",
+    "...osssssssso...",
+  ],
+  up: [
+    "................",
+    "..oooooooooooo..",
+    ".oaaaaaaaaaaaaao",
+    "..oooaaaaaaooot.",
+    "..ohhhhhhhhhhot.",
+    "..ohhhhhhhhhho..",
+    "..ohhhhhhhhhho..",
+    "..ohhhhhhhhhho..",
+    "...ohhhhhhhho...",
+  ],
+  left: [
+    "................",
+    "..oooooooooooo..",
+    "oaaaaaaaaaaaaao.",
+    "..oooaaaaaaooo..",
+    "..ohhhhhhhhhhot.",
+    "..osssssshhhhot.",
+    "..osesssshhhho..",
+    "..ossssssshhho..",
+    "...osssssssho...",
+  ],
+};
+
 const HEADS: Record<string, HeadSet> = {
   traveler: TRAVELER_HEAD,
   guard: GUARD_HEAD,
   student: STUDENT_HEAD,
+  artist: ARTIST_HEAD,
+  graduate: GRADUATE_HEAD,
 };
 
 export const DEFAULT_OUTFIT = "traveler";
@@ -207,13 +288,113 @@ function mirror(rows: string[]): string[] {
   return rows.map((row) => [...row].reverse().join(""));
 }
 
-// The 16 rows of a character in an outfit, looking one way, in one step of the walk.
-export function characterRows(outfitId: string, facing: Facing, frame: Frame): string[] {
+// ---------- Add-ons: drawn on top of the character ----------
+//
+//   g  glasses frame
+//   x  scarf            y  scarf shadow
+//   k  backpack         q  backpack straps and pocket
+//   f  pink flower      u  yellow flower    v  leaf
+//
+// Each add-on is 16 rows, like a character; "." leaves the character as it is.
+
+type AddonSet = Record<"down" | "up" | "left", string[]>;
+
+const EMPTY_ROW = "................";
+// 16 rows: the given rows starting at row `from`, see-through everywhere else.
+function overlay(from: number, rows: string[]): string[] {
+  return Array.from({ length: SPRITE_SIZE }, (_, y) => rows[y - from] ?? EMPTY_ROW);
+}
+
+// prettier-ignore
+const GLASSES: AddonSet = {
+  down: overlay(5, [
+    "....ggg..ggg....",
+    "....g.gggg.g....",
+  ]),
+  up: overlay(0, []), // seen from behind: nothing shows
+  left: overlay(5, [
+    "...ggg..........",
+    "...g.ggggg......",
+  ]),
+};
+
+// prettier-ignore
+const SCARF: AddonSet = {
+  down: overlay(8, [
+    "....xxxxxxxx....",
+    "....xxxxxxxx....",
+    ".....y..........",
+    ".....y..........",
+  ]),
+  up: overlay(8, [
+    "....xxxxxxxx....",
+    "....xxxxxxxx....",
+  ]),
+  left: overlay(8, [
+    "....xxxxxxxx....",
+    "....xxxxxxxx....",
+    "..........yy....",
+    "...........y....",
+  ]),
+};
+
+// prettier-ignore
+const BACKPACK: AddonSet = {
+  down: overlay(9, [
+    ".....q....q.....",
+    ".....q....q.....",
+  ]),
+  up: overlay(9, [
+    "....okkkkkko....",
+    "....okqqqqko....",
+    "....okkkkkko....",
+  ]),
+  left: overlay(9, [
+    "......q....okkko",
+    "......q....okqko",
+    "...........okkko",
+  ]),
+};
+
+// prettier-ignore
+const CROWN: AddonSet = {
+  down: overlay(3, ["..fvuvfvuvfvu..."]),
+  up: overlay(3, ["..fvuvfvuvfvu..."]),
+  left: overlay(3, ["..fvuvfvuvfvu..."]),
+};
+
+const ADDONS: Record<string, AddonSet> = { glasses: GLASSES, scarf: SCARF, backpack: BACKPACK, crown: CROWN };
+
+export const ADDON_COLORS: Palette = {
+  g: "#2b2333",
+  x: "#d94a4a",
+  y: "#a83232",
+  k: "#8a5a33",
+  q: "#5a3d26",
+  f: "#f28cb1",
+  u: "#f6cf4f",
+  v: "#5fa84a",
+};
+
+export function isKnownAddon(addonId: string): boolean {
+  return addonId in ADDONS;
+}
+
+// Put the add-on's pixels over the character's (see-through "." keeps the character).
+function wear(rows: string[], addon: string[]): string[] {
+  return rows.map((row, y) => [...row].map((pixel, x) => (addon[y][x] === "." ? pixel : addon[y][x])).join(""));
+}
+
+// The 16 rows of a character in an outfit (and maybe an add-on), looking one
+// way, in one step of the walk.
+export function characterRows(outfitId: string, facing: Facing, frame: Frame, addonId = "none"): string[] {
   const head = HEADS[outfitId] ?? HEADS[DEFAULT_OUTFIT];
-  if (facing === "down") return [...head.down, ...BODY_FRONT, ...LEGS_FRONT[frame]];
-  if (facing === "up") return [...head.up, ...BODY_FRONT, ...LEGS_FRONT[frame]];
+  const addon = ADDONS[addonId];
+  const dress = (rows: string[], side: "down" | "up" | "left") => (addon ? wear(rows, addon[side]) : rows);
+  if (facing === "down") return dress([...head.down, ...BODY_FRONT, ...LEGS_FRONT[frame]], "down");
+  if (facing === "up") return dress([...head.up, ...BODY_FRONT, ...LEGS_FRONT[frame]], "up");
   const legs = frame === "stand" ? LEGS_LEFT_STAND : LEGS_LEFT_WALK;
-  const left = [...head.left, ...BODY_LEFT, ...legs];
+  const left = dress([...head.left, ...BODY_LEFT, ...legs], "left");
   return facing === "left" ? left : mirror(left);
 }
 
@@ -222,6 +403,7 @@ export function characterRows(outfitId: string, facing: Facing, frame: Frame): s
 const OUTLINE = "#2b2333";
 const SKIN = "#f2c9a0";
 const HAIR_UNDER_HAT = "#6b4329";
+const TASSEL = "#f6cf4f";
 
 // Make a color darker: 0.8 means 80% as bright. Used for the body shadow.
 export function darken(hex: string, amount = 0.78): string {
@@ -243,6 +425,8 @@ export function characterPalette(colors: PartColors): Palette {
     d: darken(colors.body),
     p: colors.legs,
     b: colors.boots,
+    t: TASSEL,
+    ...ADDON_COLORS,
   };
 }
 
@@ -387,12 +571,99 @@ const BUNNY: PetSet = {
   ],
 };
 
-const PET_SHAPES: Record<string, PetSet> = { cat: CAT, dog: DOG, bunny: BUNNY };
+// A fox: pointy dark-tipped ears, a white muzzle and belly, a big bushy tail.
+// prettier-ignore
+const FOX: PetSet = {
+  down: [
+    "....o......o....",
+    "...oko....oko...",
+    "...offooooffo...",
+    "...offffffffo...",
+    "...ofeffffefo...",
+    "...offlnnlffo...",
+    "....ollllllo....",
+    "...offllllffo...",
+    "...offllllffo...",
+    "...okko..okko...",
+    "................",
+  ],
+  up: [
+    "....o......o....",
+    "...oko....oko...",
+    "...offooooffo...",
+    "...offffffffo...",
+    "...offffffffo...",
+    "...offffffffo...",
+    "....offffffo....",
+    "...offffffffo...",
+    "...offflfffffo..",
+    "...okko..okko...",
+    "................",
+  ],
+  left: [
+    "..o..o..........",
+    ".okooko.....oo..",
+    ".offffo....offo.",
+    ".oeffffoooofflo.",
+    "onlfffffffffffo.",
+    ".offfflllllffo..",
+    "..offffffffffo..",
+    "..oko.....oko...",
+    "..oo......oo....",
+    "................",
+    "................",
+  ],
+};
+
+// An owl: ear tufts, big round eyes, a little beak and yellow feet.
+// prettier-ignore
+const OWL: PetSet = {
+  down: [
+    "...o........o...",
+    "...ofoooooofo...",
+    "...offffffffo...",
+    "..offwwffwwffo..",
+    "..ofwewffwewfo..",
+    "..offwwnnwwffo..",
+    "..offllllllffo..",
+    "...offllllffo...",
+    "....offffffo....",
+    ".....nn..nn.....",
+  ],
+  up: [
+    "...o........o...",
+    "...ofoooooofo...",
+    "...offffffffo...",
+    "..offffffffffo..",
+    "..offffffffffo..",
+    "..offffffffffo..",
+    "..offffffffffo..",
+    "...offffffffo...",
+    "....offffffo....",
+    ".....nn..nn.....",
+  ],
+  left: [
+    "....o...........",
+    "....ofooooo.....",
+    "...offffffffo...",
+    "..owwfffffffo...",
+    "..oewffffffffo..",
+    ".onwwfffffffffo.",
+    "..oflllfffffffo.",
+    "...offllffffffo.",
+    "....offffffffo..",
+    ".....nn...nn....",
+  ],
+};
+
+const PET_SHAPES: Record<string, PetSet> = { cat: CAT, dog: DOG, bunny: BUNNY, fox: FOX, owl: OWL };
 
 export const PET_PALETTES: Record<string, Palette> = {
   cat: { o: OUTLINE, f: "#e8a04a", l: "#f6d7a8", e: OUTLINE, n: "#e47f8f" },
   dog: { o: OUTLINE, f: "#b07a4a", k: "#6b4329", l: "#ecd3ac", e: OUTLINE, n: OUTLINE },
   bunny: { o: "#4a4658", f: "#eceef2", l: "#ffffff", i: "#f2a7b8", e: OUTLINE, n: "#f2a7b8" },
+  fox: { o: OUTLINE, f: "#df6f2e", k: "#3a2a26", l: "#fbf1e3", e: OUTLINE, n: OUTLINE },
+  owl: { o: OUTLINE, f: "#8a6a4a", l: "#e9d9b8", w: "#f6efdc", e: OUTLINE, n: "#f2b33d" },
 };
 
 export function isKnownPet(petId: string): boolean {

@@ -8,27 +8,31 @@ import { Server } from "socket.io";
 import { io as connect, type Socket as ClientSocket } from "socket.io-client";
 import { Game, type Player } from "./game";
 import { attachGame } from "./server";
-import { MUSIC_VIDEO_ID } from "./music";
+import { MUSIC } from "./music";
+import { openPlayerStore, type PlayerStore } from "./database";
+import { isPlayerKey, newPlayerKey } from "./saved";
+import { findNpc } from "./npcs";
+import { FULL_SLEEP_MS } from "./sleep";
 
 let io: Server;
 let url: string;
 let stopGame: () => void;
+let store: PlayerStore;
 const clients: ClientSocket[] = [];
 
 beforeEach(async () => {
   const httpServer = createServer();
   io = new Server(httpServer);
-  // Set up a fight right away:
-  // - random 0.99: the monster stands still, characters hit for 30, creatures for 15
-  // - the monster stands at (5,3), right next to the start tile (4,3) in the depot
-  // - the protection zone is moved to a far corner, so both sides can fight
+  // The real university map. For these tests students start at (18,12) in
+  // the roomy Entrance Hall (the real start is next to the lesson board), and
+  // Teacher Nilo stands right next to them, at (19,12).
   const game = new Game({
-    random: () => 0.99,
-    monsterSpawn: { x: 5, y: 3 },
-    protectionZone: { minX: 28, minY: 18, maxX: 28, maxY: 18 },
+    start: { x: 18, y: 12 },
+    npcs: [{ ...findNpc("teacher-nilo")!, position: { x: 19, y: 12 } }],
     now: Date.now(),
   });
-  stopGame = attachGame(io, game);
+  store = openPlayerStore(":memory:"); // a fresh database for every test
+  stopGame = attachGame(io, game, store);
   // Port 0 means "any free port", so tests never clash with a running game.
   await new Promise<void>((resolve) => httpServer.listen(0, resolve));
   url = `http://localhost:${(httpServer.address() as AddressInfo).port}`;
@@ -39,10 +43,12 @@ afterEach(async () => {
   clients.length = 0;
   stopGame();
   await io.close();
+  store.close();
 });
 
-function newClient(): ClientSocket {
-  const client = connect(url, { transports: ["websocket"], forceNew: true });
+// A fake browser. Give it a key to come back as a saved player.
+function newClient(key?: string): ClientSocket {
+  const client = connect(url, { transports: ["websocket"], forceNew: true, auth: key ? { key } : {} });
   clients.push(client);
   return client;
 }
@@ -74,19 +80,24 @@ interface Init {
   outfits: { id: string; name: { en: string; pt: string } }[];
   colors: { id: string; hex: string; name: { en: string; pt: string } }[];
   pets: { id: string; name: { en: string; pt: string } }[];
-  music: string;
-  protectionZone: unknown;
+  music: { src: string; durationSeconds: number; position: number };
   selfId: string;
+  playerKey: string;
+  account: string | null;
+  npcs: { id: string; name: { en: string; pt: string }; x: number; y: number }[];
+  quests: { id: string; name: { en: string; pt: string }; todos: unknown[] }[];
+  lessons: { units: { name: { en: string; pt: string }; lessons: { id: string; name: { en: string; pt: string } }[] }[] };
+  addons: { id: string; name: { en: string; pt: string } }[];
+  shop: { id: string; kind: string; name: { en: string; pt: string }; price: number }[];
+  songs: { id: string; title: { en: string; pt: string }; level: { en: string; pt: string }; gaps: number }[];
   players: Player[];
-  monster: unknown;
 }
 
 describe("joining", () => {
-  it("sends the map, the zone, your id and yourself to a new player", async () => {
+  it("sends the map, your id and yourself to a new player", async () => {
     const a = newClient();
     const init = await waitFor<Init>(a, "init");
     expect(init.map.length).toBeGreaterThan(0);
-    expect(init.protectionZone).toEqual({ minX: 28, minY: 18, maxX: 28, maxY: 18 });
     expect(init.players).toHaveLength(1);
     expect(init.players[0]).toMatchObject({
       id: init.selfId,
@@ -94,24 +105,39 @@ describe("joining", () => {
       outfit: "traveler",
       pet: "cat",
       facing: "down",
-      maxHealth: 100,
+      x: 18,
+      y: 12,
+      sleep: 100,
+      maxSleep: 100,
+      quests: {},
+      xp: 0,
+      lessons: {},
+      gold: 0,
+      owned: [],
+      addon: "none",
     });
   });
 
-  it("sends the music video id, the same for everyone", async () => {
+  it("sends the music and which second is playing, the same for everyone", async () => {
     const a = newClient();
     const initA = await waitFor<Init>(a, "init");
+    await new Promise((done) => setTimeout(done, 50));
     const b = newClient();
     const initB = await waitFor<Init>(b, "init");
-    expect(initA.music).toBe(MUSIC_VIDEO_ID);
-    expect(initB.music).toBe(initA.music);
+    expect(initA.music).toMatchObject({ src: MUSIC.src, durationSeconds: MUSIC.durationSeconds });
+    expect(initB.music.src).toBe(initA.music.src);
+    // Both hear the same song clock: the second player joined a bit later,
+    // so their position is a bit further along, never behind.
+    expect(initA.music.position).toBeGreaterThanOrEqual(0);
+    expect(initB.music.position).toBeGreaterThan(initA.music.position);
+    expect(initB.music.position - initA.music.position).toBeLessThan(1);
   });
 
   it("sends the places with English and Portuguese names", async () => {
     const a = newClient();
     const init = await waitFor<Init>(a, "init");
-    const bank = init.places.find((p) => p.id === "bank");
-    expect(bank?.name).toEqual({ en: "Bank", pt: "Banco" });
+    const library = init.places.find((p) => p.id === "library");
+    expect(library?.name).toEqual({ en: "Library", pt: "Biblioteca" });
     for (const p of init.places) expect(p.name.pt).not.toBe("");
   });
 
@@ -135,24 +161,43 @@ describe("moving", () => {
     const b = newClient();
     await waitFor<Init>(b, "init");
 
-    // The monster may also be hitting A, which sends "player" messages too,
-    // so wait for the one that shows A on the new tile.
-    const movedA = (p: Player) => p.id === initA.selfId && p.x === 4 && p.y === 4;
+    const movedA = (p: Player) => p.id === initA.selfId && p.x === 18 && p.y === 13;
     const seenByA = waitFor(a, "player", movedA);
     const seenByB = waitFor(b, "player", movedA);
-    a.emit("move", "down"); // from (4,3) to (4,4) inside the depot
+    a.emit("move", "down"); // from (18,12) to (18,13) in the Entrance Hall
 
     await seenByA;
     await seenByB;
   });
+
+  it("walks a player to the tile they clicked, one step at a time", async () => {
+    const a = newClient();
+    const initA = await waitFor<Init>(a, "init");
+    const steps: number[] = [];
+    a.on("player", (p: Player) => p.id === initA.selfId && steps.push(p.x));
+    const arrived = waitFor<Player>(a, "player", (p) => p.id === initA.selfId && p.x === 16);
+    a.emit("walkTo", { x: 16, y: 12 }); // two tiles left of the start
+    expect(await arrived).toMatchObject({ x: 16, y: 12, facing: "left" });
+    expect(steps).toEqual([17, 16]);
+  });
+
+  it("ignores a click outside the map", async () => {
+    const a = newClient();
+    const initA = await waitFor<Init>(a, "init");
+    // Click outside, then a real tile: the first step must go toward the real one.
+    const firstStep = waitFor<Player>(a, "player", (p) => p.id === initA.selfId);
+    a.emit("walkTo", { x: -5, y: 999 });
+    a.emit("walkTo", { x: 18, y: 14 });
+    expect(await firstStep).toMatchObject({ x: 18, y: 13 });
+  });
 });
 
 describe("outfits", () => {
-  it("sends the three outfits, in English and Portuguese, when you join", async () => {
+  it("sends the five outfits, in English and Portuguese, when you join", async () => {
     const a = newClient();
     const init = await waitFor<Init>(a, "init");
-    expect(init.outfits.map((o) => o.name.en)).toEqual(["Traveler", "Guard", "Student"]);
-    expect(init.outfits.map((o) => o.name.pt)).toEqual(["Viajante", "Guarda", "Estudante"]);
+    expect(init.outfits.map((o) => o.name.en)).toEqual(["Traveler", "Guard", "Student", "Artist", "Graduate"]);
+    expect(init.outfits.map((o) => o.name.pt)).toEqual(["Viajante", "Guarda", "Estudante", "Artista", "Formando"]);
   });
 
   it("tells everyone when a player changes outfit", async () => {
@@ -172,12 +217,12 @@ describe("outfits", () => {
 });
 
 describe("colors and pets", () => {
-  it("sends the 10 colors and the 3 pets, in English and Portuguese, when you join", async () => {
+  it("sends the 10 colors and the 5 pets, in English and Portuguese, when you join", async () => {
     const a = newClient();
     const init = await waitFor<Init>(a, "init");
     expect(init.colors).toHaveLength(10);
     expect(init.colors[0]).toMatchObject({ id: "red", name: { en: "Red", pt: "Vermelho" } });
-    expect(init.pets.map((p) => p.name.pt)).toEqual(["Gato", "Cachorro", "Coelho"]);
+    expect(init.pets.map((p) => p.name.pt)).toEqual(["Gato", "Cachorro", "Coelho", "Raposa", "Coruja"]);
   });
 
   it("tells everyone when a player changes a color", async () => {
@@ -206,7 +251,7 @@ describe("colors and pets", () => {
 });
 
 describe("chatting", () => {
-  it("sends a message to everyone, with only the sender's name and the text", async () => {
+  it("sends a message to everyone, with who said it, their name and the text", async () => {
     const a = newClient();
     const initA = await waitFor<Init>(a, "init");
     const b = newClient();
@@ -217,7 +262,7 @@ describe("chatting", () => {
     const seenByB = waitFor(b, "chat");
     a.emit("chat", "hello everyone");
 
-    const expected = { name: nameA, text: "hello everyone" };
+    const expected = { from: initA.selfId, name: nameA, text: "hello everyone" };
     expect(await seenByA).toEqual(expected);
     expect(await seenByB).toEqual(expected);
   });
@@ -235,54 +280,6 @@ describe("chatting", () => {
     a.emit("chat", "short");
 
     expect((await firstSeenByB).text).toBe("short");
-  });
-});
-
-describe("fighting", () => {
-  it("includes the monster with 50 hitpoints when a player joins", async () => {
-    const a = newClient();
-    const init = await waitFor<Init>(a, "init");
-    expect(init.monster).toMatchObject({ name: "Mossling", x: 5, y: 3, health: 50, alive: true });
-  });
-
-  it("tells everyone the monster's new health after a click attack", async () => {
-    const a = newClient();
-    await waitFor<Init>(a, "init");
-    const b = newClient();
-    await waitFor<Init>(b, "init");
-
-    const seenByA = waitFor(a, "monster");
-    const seenByB = waitFor(b, "monster");
-    a.emit("attack", "monster-1"); // a stands at (4,3), the monster at (5,3)
-
-    expect(await seenByA).toMatchObject({ health: 20, alive: true });
-    expect(await seenByB).toMatchObject({ health: 20, alive: true });
-  });
-
-  it("ignores an attack on a creature that does not exist", async () => {
-    const a = newClient();
-    await waitFor<Init>(a, "init");
-
-    // Attack a wrong id, then the right one. If the first "monster" message
-    // shows only one hit (50 -> 20), the wrong attack did nothing.
-    const first = waitFor(a, "monster");
-    a.emit("attack", "monster-999");
-    a.emit("attack", "monster-1");
-    expect(await first).toMatchObject({ health: 20 });
-  });
-
-  it("tells everyone when the monster hits a player", async () => {
-    const a = newClient();
-    const initA = await waitFor<Init>(a, "init");
-    const b = newClient();
-    await waitFor<Init>(b, "init");
-
-    // The monster hits once per second, for 15 with this random number.
-    const hurt = (p: Player) => p.health < 100;
-    const seenByA = await waitFor(a, "player", hurt);
-    const seenByB = await waitFor(b, "player", hurt);
-    expect([initA.selfId, b.id]).toContain(seenByA.id);
-    expect((100 - seenByB.health) % 15).toBe(0);
   });
 });
 
@@ -312,5 +309,488 @@ describe("leaving", () => {
     const initC = await waitFor<Init>(c, "init");
     expect(initC.players.map((p) => p.id)).not.toContain(initB.selfId);
     expect(initC.players).toHaveLength(2);
+  });
+});
+
+describe("saving players", () => {
+  it("gives a new player a secret key", async () => {
+    const a = newClient();
+    const init = await waitFor<Init>(a, "init");
+    expect(isPlayerKey(init.playerKey)).toBe(true);
+  });
+
+  it("brings a player back as they left when they come back with their key", async () => {
+    const watcher = newClient();
+    await waitFor<Init>(watcher, "init");
+    const a = newClient();
+    const initA = await waitFor<Init>(a, "init");
+    const me = initA.players.find((p) => p.id === initA.selfId)!;
+
+    a.emit("outfit", "guard");
+    await waitFor<Player>(a, "player", (p) => p.outfit === "guard");
+    const left = waitFor(watcher, "playerLeft");
+    a.disconnect();
+    await left; // the server saved the player when they left
+
+    const back = newClient(initA.playerKey);
+    const initBack = await waitFor<Init>(back, "init");
+    const meAgain = initBack.players.find((p) => p.id === initBack.selfId)!;
+    expect(initBack.playerKey).toBe(initA.playerKey);
+    expect(meAgain).toMatchObject({ name: me.name, outfit: "guard", sleep: 100 });
+  });
+
+  it("gives a made-up key a brand-new player with a new key", async () => {
+    const madeUp = "3f2504e0-4f89-41d3-9a0c-0305e82c3301";
+    const a = newClient(madeUp);
+    const init = await waitFor<Init>(a, "init");
+    expect(isPlayerKey(init.playerKey)).toBe(true);
+    expect(init.playerKey).not.toBe(madeUp);
+  });
+
+  it("lets a second tab with the same key take over, and tells the first tab", async () => {
+    const a = newClient();
+    const initA = await waitFor<Init>(a, "init");
+    const replaced = waitFor(a, "replaced");
+
+    const b = newClient(initA.playerKey);
+    const initB = await waitFor<Init>(b, "init");
+    await replaced;
+
+    const me = initA.players.find((p) => p.id === initA.selfId)!;
+    const sameName = initB.players.filter((p) => p.name === me.name);
+    expect(sameName).toHaveLength(1); // the player is in the game only once
+    expect(sameName[0].id).toBe(initB.selfId);
+  });
+});
+
+describe("accounts", () => {
+  type Reply = { ok: boolean; username?: string; playerKey?: string; error?: { en: string; pt: string } };
+
+  it("starts every new player as a guest, without an account", async () => {
+    const a = newClient();
+    const init = await waitFor<Init>(a, "init");
+    expect(init.account).toBeNull();
+  });
+
+  it("creates an account for the character you play, and remembers it", async () => {
+    const a = newClient();
+    const init = await waitFor<Init>(a, "init");
+    const reply: Reply = await a.emitWithAck("createAccount", { username: "Ana", password: "banana123" });
+    expect(reply).toEqual({ ok: true, username: "Ana" });
+    expect(store.accountOf(init.playerKey)).toBe("Ana");
+
+    a.disconnect();
+    const back = newClient(init.playerKey);
+    const initBack = await waitFor<Init>(back, "init");
+    expect(initBack.account).toBe("Ana");
+  });
+
+  it("never stores the password as it was typed", async () => {
+    const a = newClient();
+    await waitFor<Init>(a, "init");
+    await a.emitWithAck("createAccount", { username: "Ana", password: "banana123" });
+    expect(store.findAccount("Ana")?.passwordHash).not.toContain("banana123");
+  });
+
+  it("refuses a username someone already has, whatever the capital letters", async () => {
+    const a = newClient();
+    await waitFor<Init>(a, "init");
+    await a.emitWithAck("createAccount", { username: "Ana", password: "banana123" });
+    const b = newClient();
+    await waitFor<Init>(b, "init");
+    const reply: Reply = await b.emitWithAck("createAccount", { username: "ANA", password: "other123" });
+    expect(reply.ok).toBe(false);
+    expect(reply.error?.en).toBe("This username is taken.");
+  });
+
+  it("refuses a second account for the same character", async () => {
+    const a = newClient();
+    await waitFor<Init>(a, "init");
+    await a.emitWithAck("createAccount", { username: "Ana", password: "banana123" });
+    const reply: Reply = await a.emitWithAck("createAccount", { username: "Bia", password: "banana123" });
+    expect(reply.ok).toBe(false);
+    expect(store.findAccount("Bia")).toBeUndefined();
+  });
+
+  it("says what is wrong with a bad username or password, in English and Portuguese", async () => {
+    const a = newClient();
+    await waitFor<Init>(a, "init");
+    const badName: Reply = await a.emitWithAck("createAccount", { username: "a b", password: "banana123" });
+    expect(badName.ok).toBe(false);
+    expect(badName.error?.pt).toContain("letras ou números");
+    const badPassword: Reply = await a.emitWithAck("createAccount", { username: "Ana", password: "123" });
+    expect(badPassword.ok).toBe(false);
+    expect(badPassword.error?.pt).toContain("6 caracteres");
+  });
+
+  it("logs in with the right password and brings back the account's character", async () => {
+    const watcher = newClient();
+    await waitFor<Init>(watcher, "init");
+    const a = newClient();
+    const initA = await waitFor<Init>(a, "init");
+    const me = initA.players.find((p) => p.id === initA.selfId)!;
+    a.emit("outfit", "guard");
+    await waitFor<Player>(a, "player", (p) => p.outfit === "guard");
+    await a.emitWithAck("createAccount", { username: "Ana", password: "banana123" });
+    const left = waitFor(watcher, "playerLeft");
+    a.disconnect();
+    await left;
+
+    // Another browser: a new guest logs in, then connects again with the key.
+    const b = newClient();
+    await waitFor<Init>(b, "init");
+    const reply: Reply = await b.emitWithAck("logIn", { username: "ana", password: "banana123" });
+    expect(reply).toEqual({ ok: true, username: "Ana", playerKey: initA.playerKey });
+
+    const again = newClient(reply.playerKey);
+    const initAgain = await waitFor<Init>(again, "init");
+    expect(initAgain.account).toBe("Ana");
+    expect(initAgain.players.find((p) => p.id === initAgain.selfId)).toMatchObject({ name: me.name, outfit: "guard" });
+  });
+
+  it("gives the same answer for a wrong password and a username that does not exist", async () => {
+    const a = newClient();
+    await waitFor<Init>(a, "init");
+    await a.emitWithAck("createAccount", { username: "Ana", password: "banana123" });
+    const wrongPassword: Reply = await a.emitWithAck("logIn", { username: "Ana", password: "banana124" });
+    const noSuchUser: Reply = await a.emitWithAck("logIn", { username: "Nobody", password: "banana123" });
+    expect(wrongPassword).toEqual({ ok: false, error: { en: "Wrong username or password.", pt: "Nome de usuário ou senha errados." } });
+    expect(noSuchUser).toEqual(wrongPassword);
+    expect(wrongPassword.playerKey).toBeUndefined();
+  });
+
+  it("ignores account requests without an answer function", async () => {
+    const a = newClient();
+    const init = await waitFor<Init>(a, "init");
+    a.emit("createAccount", { username: "Ana", password: "banana123" }); // no answer function
+    await new Promise((done) => setTimeout(done, 100));
+    expect(store.accountOf(init.playerKey)).toBeUndefined();
+  });
+});
+
+describe("NPCs and quests", () => {
+  it("sends the NPCs to a new player, with their names in English and Portuguese", async () => {
+    const a = newClient();
+    const init = await waitFor<Init>(a, "init");
+    expect(init.npcs).toEqual([
+      expect.objectContaining({ id: "teacher-nilo", name: { en: "Teacher Nilo", pt: "Professor Nilo" }, x: 19, y: 12 }),
+    ]);
+  });
+
+  it("sends the list of quests, in English and Portuguese", async () => {
+    const a = newClient();
+    const init = await waitFor<Init>(a, "init");
+    expect(init.quests.map((q) => q.name)).toEqual([
+      { en: "First Class", pt: "Primeira aula" },
+      { en: "Words in the Library", pt: "Palavras na biblioteca" },
+      { en: "Lunch Time", pt: "Hora do almoço" },
+    ]);
+  });
+
+  it("answers a hi with the first question, in English and Portuguese, and starts the quest", async () => {
+    const a = newClient();
+    const initA = await waitFor<Init>(a, "init");
+    const question = waitFor<ChatLine>(a, "chat", (line) => line.text === "How are you?");
+    const started = waitFor<Player>(a, "player", (p) => p.id === initA.selfId && p.quests["first-class"] === 0);
+    a.emit("chat", "hi");
+    expect(await question).toEqual({
+      from: "teacher-nilo",
+      name: "Teacher Nilo",
+      text: "How are you?",
+      pt: { name: "Professor Nilo", text: "Como você está?" },
+    });
+    await started;
+  });
+
+  it("checks the answer to the question", async () => {
+    const a = newClient();
+    await waitFor<Init>(a, "init");
+    a.emit("chat", "hi");
+    await waitFor<ChatLine>(a, "chat", (line) => line.text === "How are you?");
+    const next = waitFor<ChatLine>(a, "chat", (line) => line.text === "What's your name?");
+    a.emit("chat", "I'm great, thanks");
+    await next;
+  });
+});
+
+interface ChatLine {
+  from?: string;
+  name: string;
+  text: string;
+  pt?: { name: string; text: string };
+}
+
+describe("lessons", () => {
+  // A saved student standing right next to the lesson board in Classroom 2.
+  function studentAtTheBoard(): ClientSocket {
+    const key = newPlayerKey();
+    store.save(
+      key,
+      {
+        name: "Mirasa",
+        outfit: "traveler",
+        colors: { head: "green", body: "orange", legs: "blue", boots: "brown" },
+        pet: "cat",
+        addon: "none",
+        x: 13,
+        y: 1,
+        sleep: 100,
+        quests: {},
+        xp: 0,
+        lessons: {},
+        gold: 0,
+        owned: [],
+        songs: {},
+      },
+      Date.now(),
+    );
+    return newClient(key);
+  }
+
+  it("sends the lesson trail, in English and Portuguese, but not the words", async () => {
+    const a = newClient();
+    const init = await waitFor<Init>(a, "init");
+    expect(init.lessons.units).toHaveLength(3);
+    expect(init.lessons.units[0].name).toEqual({ en: "Unit 1: Hello!", pt: "Unidade 1: Olá!" });
+    expect(init.lessons.units[0].lessons.map((l) => l.id)).toEqual(["greetings", "people", "classroom", "numbers", "colors"]);
+    expect(JSON.stringify(init.lessons)).not.toContain("goodbye");
+  });
+
+  it("sends a question without the answer, and then says what was right", async () => {
+    const a = studentAtTheBoard();
+    await waitFor<Init>(a, "init");
+    const asked = waitFor<Record<string, unknown>>(a, "lessonQuestion");
+    a.emit("lessonStart", "greetings");
+    const question = await asked;
+    expect(question).toMatchObject({ lessonId: "greetings", show: "pt", done: 0, total: 7 });
+    expect(question.options).toHaveLength(4);
+    expect(question).not.toHaveProperty("answer");
+
+    const answered = waitFor<Record<string, unknown>>(a, "lessonAnswer");
+    a.emit("lessonAnswer", 0);
+    const result = await answered;
+    expect(result).toMatchObject({ correct: expect.any(Boolean), answer: expect.any(Number), total: 7 });
+    expect(result.options).toHaveLength(4);
+    expect(result.next).toMatchObject({ lessonId: "greetings" });
+    expect(result.next).not.toHaveProperty("answer");
+  });
+});
+
+describe("the Listening Room", () => {
+  // A saved student standing right next to the disco machine, at (41,1).
+  function studentAtTheMachine(): ClientSocket {
+    const key = newPlayerKey();
+    store.save(
+      key,
+      {
+        name: "Mirasa",
+        outfit: "traveler",
+        colors: { head: "green", body: "orange", legs: "blue", boots: "brown" },
+        pet: "cat",
+        addon: "none",
+        x: 40,
+        y: 1,
+        sleep: 100,
+        quests: {},
+        xp: 0,
+        lessons: {},
+        gold: 0,
+        owned: [],
+        songs: {},
+      },
+      Date.now(),
+    );
+    return newClient(key);
+  }
+
+  interface SongSheet {
+    songId: string;
+    line: number;
+    lines: { at: number; pieces: (string | null)[]; pt: string }[];
+  }
+
+  it("sends the 4 songs with their levels, in English and Portuguese, but no lyrics", async () => {
+    const a = newClient();
+    const init = await waitFor<Init>(a, "init");
+    expect(init.songs.map((song) => song.level)).toEqual([
+      { en: "Easy", pt: "Fácil" },
+      { en: "Medium", pt: "Médio" },
+      { en: "Hard", pt: "Difícil" },
+      { en: "Very hard", pt: "Muito difícil" },
+    ]);
+    expect(JSON.stringify(init.songs)).not.toContain("bread");
+  });
+
+  it("starts a song next to the machine, with blanks, and checks the words of a line", async () => {
+    const a = studentAtTheMachine();
+    await waitFor<Init>(a, "init");
+    const started = waitFor<SongSheet>(a, "song");
+    a.emit("songStart", "good-morning-sun");
+    const sheet = await started;
+    expect(sheet.line).toBe(0);
+    expect(sheet.lines[0].pieces).toEqual(["Good morning, sun, I ", null, " my eyes"]);
+    expect(JSON.stringify(sheet)).not.toContain("open");
+
+    const checked = waitFor<{ right: boolean[]; words: string[]; next: number }>(a, "songLine");
+    a.emit("songLine", { line: 0, words: ["open"] });
+    expect(await checked).toMatchObject({ right: [true], words: ["open"], next: 2 });
+  });
+
+  it("reads a reached line aloud when asked, but not lines further on", async () => {
+    const a = studentAtTheMachine();
+    await waitFor<Init>(a, "init");
+    const started = waitFor(a, "song");
+    a.emit("songStart", "good-morning-sun");
+    await started;
+    const heard = waitFor<{ line: number; text: string }>(a, "songHeard");
+    a.emit("songHear", 3); // not reached yet: no answer
+    a.emit("songHear", 0);
+    expect(await heard).toEqual({ line: 0, text: "Good morning, sun, I open my eyes" });
+  });
+
+  it("does not start a song away from the machine", async () => {
+    const a = newClient(); // new students start in Classroom 2
+    await waitFor<Init>(a, "init");
+    const started = waitFor(a, "song");
+    a.emit("songStart", "good-morning-sun");
+    await expect(started).rejects.toThrow(/no matching/);
+  });
+});
+
+describe("sleep and energy", () => {
+  // A saved student at (x, y) with these sleep points. Returns the browser and its key.
+  function savedStudent(x: number, y: number, sleep: number): { client: ClientSocket; key: string } {
+    const key = newPlayerKey();
+    store.save(
+      key,
+      {
+        name: "Mirasa",
+        outfit: "traveler",
+        colors: { head: "green", body: "orange", legs: "blue", boots: "brown" },
+        pet: "cat",
+        addon: "none",
+        x,
+        y,
+        sleep,
+        quests: {},
+        xp: 0,
+        lessons: {},
+        gold: 0,
+        owned: [],
+        songs: {},
+      },
+      Date.now(),
+    );
+    return { client: newClient(key), key };
+  }
+
+  // The first Dormitory bed is at (23,11); (23,12) is the floor right below it.
+  const BED_TILE = { x: 23, y: 11 };
+
+  it("puts a student to sleep in a bed: logs them out and shows the sleeper to everyone", async () => {
+    const { client: a } = savedStudent(23, 12, 30);
+    const initA = await waitFor<Init>(a, "init");
+    const b = newClient();
+    await waitFor<Init>(b, "init");
+
+    const left = waitFor<{ id: string }>(b, "playerLeft");
+    const sleeper = waitFor<Player>(b, "playerJoined");
+    const sleeping = waitFor<{ sleep: number; fullIn: number }>(a, "sleeping");
+    const loggedOut = waitFor(a, "disconnect");
+    a.emit("sleep", BED_TILE);
+
+    expect(await sleeping).toEqual({ sleep: 30, fullIn: FULL_SLEEP_MS });
+    expect((await left).id).toBe(initA.selfId);
+    expect(await sleeper).toMatchObject({ ...BED_TILE, name: "Mirasa", asleep: true });
+    a.disconnect(); // the browser leaves when it gets "sleeping"
+    await loggedOut;
+
+    const c = newClient();
+    const initC = await waitFor<Init>(c, "init");
+    expect(initC.players.find((p) => p.asleep)).toMatchObject({ ...BED_TILE, name: "Mirasa" });
+  });
+
+  it("wakes the student up in their bed when they come back, and the sleeper leaves", async () => {
+    const { client: a, key } = savedStudent(23, 12, 30);
+    await waitFor<Init>(a, "init");
+    const b = newClient();
+    await waitFor<Init>(b, "init");
+    const sleeper = waitFor<Player>(b, "playerJoined");
+    a.emit("sleep", BED_TILE);
+    const { id: sleeperId } = await sleeper;
+    a.disconnect();
+
+    const sleeperLeft = waitFor<{ id: string }>(b, "playerLeft", (p) => p.id === sleeperId);
+    const back = newClient(key);
+    const init = await waitFor<Init>(back, "init");
+    await sleeperLeft;
+    const me = init.players.find((p) => p.id === init.selfId);
+    expect(me).toMatchObject({ ...BED_TILE, name: "Mirasa" });
+    expect(me?.sleep).toBeGreaterThanOrEqual(30);
+    expect(init.players.some((p) => p.asleep)).toBe(false);
+  });
+
+  it("does not put a student to sleep in a bed far away", async () => {
+    const a = newClient(); // in the Entrance Hall
+    await waitFor<Init>(a, "init");
+    const sleeping = waitFor(a, "sleeping");
+    a.emit("sleep", BED_TILE);
+    await expect(sleeping).rejects.toThrow(/no matching/);
+  });
+
+  it("tells a student at 0 sleep points to go to bed when they try a lesson", async () => {
+    const { client: a } = savedStudent(13, 1, 0); // next to the lesson board
+    await waitFor<Init>(a, "init");
+    const note = waitFor<ChatLine>(a, "chat");
+    a.emit("lessonStart", "greetings");
+    expect(await note).toEqual({
+      name: "Ternissa",
+      text: "You're too tired! Sleep in a Dormitory bed.",
+      pt: { name: "Ternissa", text: "Você está cansado demais! Durma em uma cama do dormitório." },
+    });
+  });
+});
+
+describe("the shop", () => {
+  it("sends the add-ons and the shop items with prices, in English and Portuguese", async () => {
+    const a = newClient();
+    const init = await waitFor<Init>(a, "init");
+    expect(init.addons.map((x) => x.name.pt)).toEqual(["Óculos", "Cachecol", "Mochila", "Coroa de flores"]);
+    expect(init.shop).toHaveLength(8);
+    expect(init.shop[0]).toEqual({ id: "artist", kind: "outfit", name: { en: "Artist", pt: "Artista" }, price: 40 });
+  });
+
+  it("sells an item to a student with enough gold and tells everyone", async () => {
+    const key = newPlayerKey();
+    store.save(
+      key,
+      {
+        name: "Mirasa",
+        outfit: "traveler",
+        colors: { head: "green", body: "orange", legs: "blue", boots: "brown" },
+        pet: "cat",
+        addon: "none",
+        x: 18,
+        y: 12,
+        sleep: 100,
+        quests: {},
+        xp: 0,
+        lessons: {},
+        gold: 30,
+        owned: [],
+        songs: {},
+      },
+      Date.now(),
+    );
+    const a = newClient(key);
+    const init = await waitFor<Init>(a, "init");
+    const bought = waitFor<Player>(a, "player", (p) => p.id === init.selfId && p.owned.includes("glasses"));
+    a.emit("buy", "owl"); // too expensive: nothing happens
+    a.emit("buy", "glasses");
+    expect(await bought).toMatchObject({ gold: 10, owned: ["glasses"] });
+
+    const wearing = waitFor<Player>(a, "player", (p) => p.id === init.selfId && p.addon === "glasses");
+    a.emit("addon", "glasses");
+    await wearing;
   });
 });
