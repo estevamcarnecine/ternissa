@@ -35,7 +35,7 @@ export const TERMS = {
     pt: "WASD ou setas: andar · Clique: andar até lá · Enter: falar · Esc: voltar ao jogo · Clique direito em você: roupa",
   },
   chatPlaceholder: { en: "Press Enter to talk", pt: "Aperte Enter para falar" }, // inside the empty typing field
-  sayHi: { en: "Say \"hi\" in the chat!", pt: "Diga \"hi\" no chat!" }, // shown above an NPC when you are close
+  sayHi: { en: "Click to say hi!", pt: "Clique para dizer oi!" }, // shown above an NPC when you are close
   lessons: { en: "Lessons", pt: "Lições" }, // the sign over the lesson board
   clickToStudy: { en: "Click to study!", pt: "Clique para estudar!" }, // above the board when you are close
   // The Listening Room (see listening.ts)

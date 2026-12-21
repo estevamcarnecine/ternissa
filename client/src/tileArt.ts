@@ -567,14 +567,19 @@ export function wallShade(view: MapView, tx: number, ty: number, px: number, py:
   return amount;
 }
 
-function deskColor(view: MapView, tx: number, ty: number, px: number, py: number): string {
-  if (inside(px, py, 4, 7, 4, 6)) return ART.paper; // a sheet of paper on the desk
-  if (inside(px, py, 1, 14, 3, 3)) return ART.deskTopLight; // the lit back edge
-  if (inside(px, py, 1, 14, 4, 8)) return px === 14 ? ART.deskFront : ART.deskTop;
-  if (inside(px, py, 1, 14, 9, 11)) return px >= 13 ? ART.deskLeg : ART.deskFront; // the front, darker on the right
-  if (inside(px, py, 2, 3, 12, 14) || inside(px, py, 12, 13, 12, 14)) return ART.deskLeg;
-  const floor = floorColor(view, tx, ty, px, py);
-  return shadowed(floor, inside(px, py, 3, 15, 12, 14) || inside(px, py, 15, 15, 5, 11), inside(px, py, 4, 15, 15, 15));
+// A soft oval shadow on the ground under a thing (a desk, a table, a bed,
+// a fence post): darkest in the middle. The thing itself is a 3D picture
+// drawn on top (see objects.ts). The light comes from the top-left, so the
+// shadow sits a little to the right.
+export function groundShadow(ground: string, px: number, py: number, rx: number, ry: number): string {
+  const dx = (px - 8.5) / rx;
+  const dy = (py - 12.5) / ry;
+  const d = dx * dx + dy * dy;
+  return d <= 1 ? darken(ground, 0.7 + 0.24 * d) : ground;
+}
+
+function furnitureGroundColor(view: MapView, tx: number, ty: number, px: number, py: number): string {
+  return groundShadow(floorColor(view, tx, ty, px, py), px, py, 8, 3.5);
 }
 
 // The floor under a tall bookshelf, with its shadow. The shelf itself is a
@@ -582,45 +587,6 @@ function deskColor(view: MapView, tx: number, ty: number, px: number, py: number
 function shelfGroundColor(view: MapView, tx: number, ty: number, px: number, py: number): string {
   const floor = floorColor(view, tx, ty, px, py);
   return shadowed(floor, inside(px, py, 3, 15, 13, 15) || px === 15);
-}
-
-function tableColor(view: MapView, tx: number, ty: number, px: number, py: number): string {
-  if (inside(px, py, 1, 14, 3, 9)) {
-    // On the table: a plate on some, a red cup on others.
-    if (hash(tx, ty, 26) < 0.6) {
-      const d = Math.hypot(px - 7.5, py - 6);
-      if (d <= 1.6) return ART.plate;
-      if (d <= 2.7) return d > 2.2 && py >= 7 ? darken(ART.plateRim, 0.85) : ART.plateRim;
-    } else if (inside(px, py, 6, 9, 4, 7)) {
-      if (py === 4) return ART.plate;
-      return px === 9 ? darken(ART.cup, 0.8) : ART.cup;
-    } else if (inside(px, py, 7, 10, 8, 8)) {
-      return darken(ART.tableTop, 0.8); // the cup's shadow
-    }
-    if (py === 3) return lighten(ART.tableTop, 1.06); // the lit back edge
-    const edge = px === 1 || px === 14 || py === 9;
-    return edge ? ART.tableEdge : ART.tableTop;
-  }
-  if (inside(px, py, 1, 14, 10, 11)) return px >= 13 ? ART.deskFront : ART.tableFront;
-  if (inside(px, py, 2, 3, 12, 14) || inside(px, py, 12, 13, 12, 14)) return ART.deskLeg;
-  const floor = floorColor(view, tx, ty, px, py);
-  return shadowed(floor, inside(px, py, 3, 15, 12, 14) || inside(px, py, 15, 15, 4, 11), inside(px, py, 4, 15, 15, 15));
-}
-
-function bedColor(view: MapView, tx: number, ty: number, px: number, py: number): string {
-  if (inside(px, py, 1, 14, 0, 2)) return py === 0 ? ART.bedFrame : ART.bedHead; // the headboard
-  if (!inside(px, py, 1, 14, 3, 14)) {
-    const floor = floorColor(view, tx, ty, px, py);
-    return shadowed(floor, (px === 15 && py >= 2) || (py === 15 && px >= 3));
-  }
-  if (px === 1 || px === 14 || py === 14) return px === 14 || py === 14 ? ART.bedHead : ART.bedFrame;
-  if (inside(px, py, 3, 12, 3, 5)) return py === 5 ? darken(ART.pillow, 0.88) : ART.pillow;
-  if (inside(px, py, 2, 13, 7, 7)) return ART.blanketLight; // the folded top of the blanket
-  if (inside(px, py, 2, 13, 8, 13)) {
-    if (px === 13 || py === 13) return ART.blanketDark; // the blanket falls over the side
-    return px % 4 === 1 ? ART.blanketDark : ART.blanket;
-  }
-  return darken(ART.pillow, 0.92); // the sheet
 }
 
 function waterColor(view: MapView, tx: number, ty: number, px: number, py: number): string {
@@ -831,30 +797,8 @@ function jukeboxGroundColor(view: MapView, tx: number, ty: number, px: number, p
   return shadowed(floor, px >= 15 && py >= 4);
 }
 
-function fenceColor(view: MapView, tx: number, ty: number, px: number, py: number): string {
-  const fence = (dx: number, dy: number) => view.tileAt(tx + dx, ty + dy) === FENCE;
-  const up = fence(0, -1);
-  const down = fence(0, 1);
-  const left = fence(-1, 0);
-  const right = fence(1, 0);
-
-  // Rails toward each fence neighbor.
-  const verticalRail = (px === 7 || px === 8) && ((up && py <= 8) || (down && py >= 7));
-  const horizontalRail =
-    (py === 5 || py === 6 || py === 10 || py === 11) && ((left && px <= 8) || (right && px >= 7));
-  // A post in the middle of every fence tile.
-  const post = px >= 6 && px <= 9 && py >= 3 && py <= 13;
-
-  if (post) {
-    if (py === 3) return ART.woodLight; // the lit top of the post
-    if (px === 6 || px === 9 || py === 13) return ART.woodDark;
-    return ART.wood;
-  }
-  if (verticalRail) return px === 7 ? ART.woodLight : ART.woodDark;
-  if (horizontalRail) return py === 5 || py === 10 ? ART.woodLight : ART.woodDark;
-  // The post's little shadow on the grass.
-  if (py === 14 && px >= 6 && px <= 10) return ART.grassDark;
-  return grassColor(tx, ty, px, py);
+function fenceGroundColor(tx: number, ty: number, px: number, py: number): string {
+  return groundShadow(grassColor(tx, ty, px, py), px, py, 3, 1.6);
 }
 
 function treeGroundColor(tx: number, ty: number, px: number, py: number): string {
@@ -896,7 +840,7 @@ export function tileColor(view: MapView, tx: number, ty: number, px: number, py:
       color = pathColor(view, tx, ty, px, py);
       break;
     case DESK:
-      color = deskColor(view, tx, ty, px, py);
+      color = furnitureGroundColor(view, tx, ty, px, py);
       break;
     case SHELF:
       color = shelfGroundColor(view, tx, ty, px, py);
@@ -908,10 +852,10 @@ export function tileColor(view: MapView, tx: number, ty: number, px: number, py:
       color = jukeboxGroundColor(view, tx, ty, px, py);
       break;
     case TABLE:
-      color = tableColor(view, tx, ty, px, py);
+      color = furnitureGroundColor(view, tx, ty, px, py);
       break;
     case BED:
-      color = bedColor(view, tx, ty, px, py);
+      color = furnitureGroundColor(view, tx, ty, px, py);
       break;
     case WATER:
       color = waterColor(view, tx, ty, px, py);
@@ -920,7 +864,7 @@ export function tileColor(view: MapView, tx: number, ty: number, px: number, py:
       color = flowersColor(view, tx, ty, px, py);
       break;
     case FENCE:
-      color = fenceColor(view, tx, ty, px, py);
+      color = fenceGroundColor(tx, ty, px, py);
       break;
     case TREE:
       color = treeGroundColor(tx, ty, px, py);

@@ -5,7 +5,6 @@ import {
   MODEL_OUTFITS,
   MODEL_PETS,
   PET_VIEW,
-  SLEEPER_HEAD_ROWS,
   YAW,
   characterShapes,
   characterView,
@@ -92,12 +91,6 @@ describe("character models", () => {
     expect(YAW.down).toBe(0);
     expect(YAW.up).toBeCloseTo(Math.PI);
     expect(YAW.right).toBeCloseTo(-YAW.left);
-  });
-
-  it("has the whole head in the rows shown for a sleeper", () => {
-    const rows = picture("traveler", "down", "stand");
-    const head = rows.slice(0, SLEEPER_HEAD_ROWS);
-    expect(head.some((row) => row.some(Boolean))).toBe(true);
   });
 });
 

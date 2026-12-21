@@ -114,10 +114,14 @@ describe("tile colors", () => {
     expect(allPixels(1, 0).concat(allPixels(2, 0))).toContain(ART.chalk);
   });
 
-  it("puts paper on the desks and a pillow on the bed", () => {
-    expect(allPixels(1, 1)).toContain(ART.paper);
-    expect(allPixels(2, 2)).toContain(ART.pillow);
-    expect(allPixels(2, 2)).toContain(ART.blanket);
+  it("shows the floor with a soft shadow under desks and beds (the 3D thing is drawn on top)", () => {
+    const desk = allPixels(1, 1);
+    expect(desk).not.toContain(ART.paper);
+    expect(new Set(desk).size).toBeGreaterThan(2); // floor, and the shadow
+    const room: MapView = { tileAt: (x, y) => [[FLOOR, BED, FLOOR]][y]?.[x] };
+    const plain: MapView = { tileAt: (x, y) => [[FLOOR, FLOOR, FLOOR]][y]?.[x] };
+    expect(tileColor(room, 1, 0, 1, 1)).toBe(tileColor(plain, 1, 0, 1, 1)); // open floor in the corner
+    expect(tileColor(room, 1, 0, 8, 12)).not.toBe(tileColor(plain, 1, 0, 8, 12)); // the shadow in the middle
   });
 
   it("draws the hall as two shades of stone tiles", () => {
@@ -131,16 +135,14 @@ describe("tile colors", () => {
     expect(tileColor(view, 1, 3, 15, 8)).not.toBe(ART.waterRim); // more water on the right
   });
 
-  it("puts something on every cafeteria table and flowers in the flower bed", () => {
-    const table = allPixels(1, 4);
-    expect(table.includes(ART.plate) || table.includes(ART.cup)).toBe(true);
+  it("puts flowers in the flower bed", () => {
     expect(allPixels(0, 4)).toContain(ART.flowerCenter);
   });
 
-  it("joins fence rails with the fence above and below", () => {
-    // (3,1) and (3,2) are fences on top of each other: a rail runs down the middle.
-    expect([ART.woodLight, ART.woodDark]).toContain(tileColor(view, 3, 1, 7, 15));
-    expect([ART.woodLight, ART.woodDark]).toContain(tileColor(view, 3, 2, 8, 0));
+  it("shows grass with a small post shadow under a fence (the fence is drawn in 3D)", () => {
+    const fence = allPixels(3, 1);
+    expect(fence).not.toContain(ART.woodLight);
+    expect(tileColor(view, 3, 1, 8, 12)).not.toBe(tileColor(view, 3, 1, 1, 1));
   });
 
   it("shades whatever is right below a wall or a chalkboard", () => {

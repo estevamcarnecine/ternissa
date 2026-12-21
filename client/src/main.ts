@@ -13,13 +13,16 @@
 import { io } from "socket.io-client";
 import { TERMS, showTerm, type Term } from "./terms";
 import { MusicPlayer, type MusicInfo } from "./music";
-import { CHARACTER_VIEW, PET_VIEW, SLEEPER_HEAD_ROWS } from "./models";
-import { characterSprite, easelSprite, jukeboxSprite, mapPicture, petSprite, shelfSprite, treeSprite } from "./sprites";
+import { canvasSize, snap } from "./screen";
+import { greetAction, HI, isWithin, npcAt, type LastHi } from "./greeting";
+import { CHARACTER_VIEW, PET_VIEW } from "./models";
+import { findMapObjects, OBJECT_VIEW, type MapObject } from "./objects";
+import { characterSprite, mapPicture, objectSprite, petSprite, sleepingBedSprite, topRow } from "./sprites";
 import { frameAt, moveTo, positionAt, type Motion } from "./motion";
 import { directionTo, petTileAfterOwnerUpdate } from "./petFollow";
 import { bobPixels, isKnownPet, type Facing, type PartColors } from "./spriteData";
 import { HeldDirections, directionForKey, nextStepTime, type Direction } from "./input";
-import { EASEL_HEIGHT, JUKEBOX, JUKEBOX_HEIGHT, LESSON_BOARD, SHELF, SHELF_HEIGHT, TREE, isOpenTileKind, shelfVariant } from "./tileArt";
+import { JUKEBOX, LESSON_BOARD, isOpenTileKind } from "./tileArt";
 import {
   TRAIL_WIDTH,
   answerFeedback,
@@ -54,7 +57,6 @@ import {
   type SongSheet,
 } from "./listening";
 import { dustMotes, litWindows, petals, sparkles, waterTiles } from "./ambient";
-import { TREE_HEIGHT } from "./tileData";
 
 // ---------- The shapes the server sends ----------
 
@@ -380,9 +382,16 @@ showTerm(document.getElementById("finish-title") as HTMLDivElement, TERMS.lesson
 
 // The map fills the space it has: the canvas takes the size of its box,
 // so it grows and shrinks with the window.
+// The canvas gets the screen's real pixels (see screen.ts), so text stays
+// sharp; the game keeps drawing in CSS pixels, the size in `view`.
+const view = { width: 0, height: 0, ratio: 1 };
 function fitCanvas(): void {
-  canvas.width = stage.clientWidth;
-  canvas.height = stage.clientHeight;
+  view.width = stage.clientWidth;
+  view.height = stage.clientHeight;
+  view.ratio = window.devicePixelRatio || 1;
+  const size = canvasSize(view.width, view.height, view.ratio);
+  canvas.width = size.width;
+  canvas.height = size.height;
 }
 fitCanvas();
 window.addEventListener("resize", fitCanvas);
@@ -391,8 +400,7 @@ window.addEventListener("resize", fitCanvas);
 
 let map: TileMap | null = null;
 let mapImage: HTMLCanvasElement | null = null; // the whole map, drawn once (see tileArt.ts)
-let trees: Position[] = [];
-let shelves: Position[] = []; // tall bookshelves, drawn like trees so you can stand behind them
+let mapObjects: MapObject[] = []; // trees, shelves, desks, beds... drawn in 3D (see objects.ts)
 let lessonBoards: Position[] = []; // the easels where students open their lesson trail
 let jukeboxes: Position[] = []; // the disco machines where students play songs
 let songList: SongInfo[] = []; // the songs of the Listening Room (from the server)
@@ -436,20 +444,20 @@ function updateCamera(now: number): void {
   if (!map || !motion) return;
   const pos = positionAt(motion, now);
   const follow = (center: number, mapSize: number, screenSize: number) => {
-    if (mapSize <= screenSize) return Math.round((mapSize - screenSize) / 2);
+    if (mapSize <= screenSize) return snap((mapSize - screenSize) / 2, view.ratio);
     const want = center * TILE_SIZE + TILE_SIZE / 2 - screenSize / 2;
-    return Math.round(Math.min(mapSize - screenSize, Math.max(0, want))); // whole pixels keep the art sharp
+    return snap(Math.min(mapSize - screenSize, Math.max(0, want)), view.ratio); // whole real pixels keep the art sharp
   };
-  camera.x = follow(pos.x, map[0].length * TILE_SIZE, canvas.width);
-  camera.y = follow(pos.y, map.length * TILE_SIZE, canvas.height);
+  camera.x = follow(pos.x, map[0].length * TILE_SIZE, view.width);
+  camera.y = follow(pos.y, map.length * TILE_SIZE, view.height);
 }
 
 // Where a map tile (a fraction while sliding) appears on the screen, in pixels.
 function screenX(tileX: number): number {
-  return Math.round(tileX * TILE_SIZE - camera.x);
+  return snap(tileX * TILE_SIZE - camera.x, view.ratio);
 }
 function screenY(tileY: number): number {
-  return Math.round(tileY * TILE_SIZE - camera.y);
+  return snap(tileY * TILE_SIZE - camera.y, view.ratio);
 }
 
 // ---------- Drawing helpers ----------
@@ -460,10 +468,14 @@ function roundedBox(x: number, y: number, width: number, height: number, radius:
   ctx.fill();
 }
 
-// Text with a soft dark shadow, so it is readable on any tile.
+// Text with a thin dark outline, so it is readable on any tile.
 function shadowText(text: string, x: number, y: number, color: string): void {
-  ctx.fillStyle = COLORS.textShadow;
-  ctx.fillText(text, x + 1, y + 2);
+  x = snap(x, view.ratio);
+  y = snap(y, view.ratio);
+  ctx.lineWidth = 3;
+  ctx.lineJoin = "round";
+  ctx.strokeStyle = COLORS.textShadow;
+  ctx.strokeText(text, x, y);
   ctx.fillStyle = color;
   ctx.fillText(text, x, y);
 }
@@ -472,9 +484,9 @@ function shadowText(text: string, x: number, y: number, color: string): void {
 function drawSign(term: Term, centerX: number, centerY: number): void {
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
-  ctx.font = `700 17px ${FONT}`;
+  ctx.font = `600 18px ${FONT}`;
   const enWidth = ctx.measureText(term.en).width;
-  ctx.font = `15px ${FONT}`;
+  ctx.font = `16px ${FONT}`;
   const ptWidth = ctx.measureText(term.pt).width;
 
   const width = Math.max(enWidth, ptWidth) + 24;
@@ -484,10 +496,10 @@ function drawSign(term: Term, centerX: number, centerY: number): void {
   ctx.fillStyle = COLORS.signBoard;
   roundedBox(centerX - width / 2, centerY - height / 2, width, height, 8);
 
-  ctx.font = `700 17px ${FONT}`;
+  ctx.font = `600 18px ${FONT}`;
   ctx.fillStyle = COLORS.signText;
   ctx.fillText(term.en, centerX, centerY - 9);
-  ctx.font = `15px ${FONT}`;
+  ctx.font = `16px ${FONT}`;
   ctx.fillStyle = COLORS.translation;
   ctx.fillText(term.pt, centerX, centerY + 11);
   ctx.textBaseline = "alphabetic";
@@ -497,7 +509,7 @@ function drawSign(term: Term, centerX: number, centerY: number): void {
 function drawBubble(term: Term, centerX: number, bottomY: number): void {
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
-  ctx.font = `700 15px ${FONT}`;
+  ctx.font = `600 15px ${FONT}`;
   const enWidth = ctx.measureText(term.en).width;
   ctx.font = `14px ${FONT}`;
   const ptWidth = ctx.measureText(term.pt).width;
@@ -515,7 +527,7 @@ function drawBubble(term: Term, centerX: number, bottomY: number): void {
   ctx.fillStyle = COLORS.bubble;
   roundedBox(centerX - width / 2, top, width, height, 10);
 
-  ctx.font = `700 15px ${FONT}`;
+  ctx.font = `600 15px ${FONT}`;
   ctx.fillStyle = COLORS.bubbleText;
   ctx.fillText(term.en, centerX, top + 15);
   ctx.font = `14px ${FONT}`;
@@ -527,24 +539,32 @@ function drawBubble(term: Term, centerX: number, bottomY: number): void {
 // The whole screen shows one message (English, Portuguese below).
 function drawMessage(term: Term): void {
   ctx.fillStyle = COLORS.messageBack;
-  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.fillRect(0, 0, view.width, view.height);
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
-  ctx.font = `700 26px ${FONT}`;
+  ctx.font = `600 26px ${FONT}`;
   ctx.fillStyle = COLORS.signText;
-  ctx.fillText(term.en, canvas.width / 2, canvas.height / 2 - 16);
+  ctx.fillText(term.en, view.width / 2, view.height / 2 - 16);
   ctx.font = `20px ${FONT}`;
   ctx.fillStyle = COLORS.translation;
-  ctx.fillText(term.pt, canvas.width / 2, canvas.height / 2 + 16);
+  ctx.fillText(term.pt, view.width / 2, view.height / 2 + 16);
   ctx.textBaseline = "alphabetic";
 }
 
 // ---------- The university ----------
 
-// A tree is taller than its tile: the leaves reach up over the tile above.
-function drawTree(tree: Position): void {
-  const height = TREE_HEIGHT * PIXEL;
-  ctx.drawImage(treeSprite(), screenX(tree.x), screenY(tree.y) + TILE_SIZE - height, TILE_SIZE, height);
+// A thing on the map (a tree, a desk, a bed...), standing on its tile like
+// a character. Tall things reach up over the tile above.
+function drawObject(thing: MapObject): void {
+  const sprite = objectSprite(thing.kind, thing.variant);
+  const left = screenX(thing.x) + TILE_SIZE / 2 - (sprite.width * MODEL_PIXEL) / 2;
+  drawModel(sprite, left, feetY(thing.y), OBJECT_VIEW.footRow);
+}
+
+// Where the top of a thing's picture is on the screen (for signs above it).
+function objectTopY(thing: MapObject): number {
+  const sprite = objectSprite(thing.kind, thing.variant);
+  return feetY(thing.y) - (OBJECT_VIEW.footRow - topRow(sprite)) * MODEL_PIXEL;
 }
 
 // A fading ring on the tile you clicked.
@@ -566,25 +586,18 @@ function drawClickMark(now: number): void {
   ctx.globalAlpha = 1;
 }
 
-// A bookshelf is taller than its tile too.
-function drawShelf(shelf: Position): void {
-  const height = SHELF_HEIGHT * PIXEL;
-  const sprite = shelfSprite(shelfVariant(shelf.x, shelf.y));
-  ctx.drawImage(sprite, screenX(shelf.x), screenY(shelf.y) + TILE_SIZE - height, TILE_SIZE, height);
-}
-
 // Darker edges around the screen, so the middle feels softly lit.
 let vignette: { width: number; height: number; gradient: CanvasGradient } | null = null;
 function drawVignette(): void {
-  if (!vignette || vignette.width !== canvas.width || vignette.height !== canvas.height) {
-    const { width, height } = canvas;
+  if (!vignette || vignette.width !== view.width || vignette.height !== view.height) {
+    const { width, height } = view;
     const gradient = ctx.createRadialGradient(width / 2, height / 2, Math.min(width, height) * 0.35, width / 2, height / 2, Math.hypot(width, height) / 2);
     gradient.addColorStop(0, "rgba(30, 18, 8, 0)");
     gradient.addColorStop(1, "rgba(30, 18, 8, 0.32)");
     vignette = { width, height, gradient };
   }
   ctx.fillStyle = vignette.gradient;
-  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.fillRect(0, 0, view.width, view.height);
 }
 
 // ---------- Characters ----------
@@ -649,6 +662,7 @@ function drawPet(petId: string, facing: Facing, motion: Motion, now: number): vo
 const MODEL_PIXEL = PIXEL / 2;
 // The new characters are taller than a tile: names and balloons go this much higher.
 const HEAD_LIFT = 22;
+const SLEEPER_LIFT = 12; // a sleeper's head on the pillow, with a hat, is a little lower
 
 // Where the feet of someone standing on this tile row touch the ground.
 function feetY(tileY: number): number {
@@ -673,20 +687,12 @@ function drawPlayer(player: Player, motion: Motion, now: number): void {
   drawModel(sprite, left, feet, CHARACTER_VIEW.footRow, bobPixels(frame) * PIXEL);
 }
 
-// A student sleeping in a bed: their head on the pillow, and a blanket in
-// the color of their shirt over the rest.
+// A student sleeping in a bed: the bed drawn again with their head on the
+// pillow and a blanket in the color of their shirt (see objects.ts).
 function drawSleeper(player: Player): void {
-  const left = screenX(player.x);
-  const top = screenY(player.y);
-  const colors = partColors(player);
-  const sprite = characterSprite(player.outfit, colors, "down", "stand", player.addon);
-  // Only the head (the top rows of the picture), resting on the pillow.
-  const headRows = SLEEPER_HEAD_ROWS;
-  ctx.drawImage(sprite, 0, 0, sprite.width, headRows, left, top - 10, sprite.width * MODEL_PIXEL, headRows * MODEL_PIXEL);
-  ctx.fillStyle = colors.body;
-  ctx.fillRect(left + 2 * PIXEL, top + 7 * PIXEL, 12 * PIXEL, 7 * PIXEL);
-  ctx.fillStyle = "rgba(0, 0, 0, 0.18)"; // the fold at the top of the blanket
-  ctx.fillRect(left + 2 * PIXEL, top + 8 * PIXEL, 12 * PIXEL, PIXEL);
+  const sprite = sleepingBedSprite(player.outfit, partColors(player), player.addon);
+  const left = screenX(player.x) + TILE_SIZE / 2 - (sprite.width * MODEL_PIXEL) / 2;
+  drawModel(sprite, left, feetY(player.y), OBJECT_VIEW.footRow);
 }
 
 function drawNpc(npc: Npc): void {
@@ -701,11 +707,11 @@ function drawNpc(npc: Npc): void {
 function drawPlayerLabel(player: Player, motion: Motion, now: number): void {
   const pos = positionAt(motion, now);
   // Sleepers lie in bed: their name stays low.
-  const top = screenY(pos.y) - PIXEL * 2 - (player.asleep ? 0 : HEAD_LIFT);
+  const top = screenY(pos.y) - PIXEL * 2 - (player.asleep ? SLEEPER_LIFT : HEAD_LIFT);
   const centerX = screenX(pos.x) + TILE_SIZE / 2;
 
   // Name above the head. Yours is golden.
-  ctx.font = `700 16px ${FONT}`;
+  ctx.font = `600 16px ${FONT}`;
   ctx.textAlign = "center";
   ctx.textBaseline = "alphabetic";
   const color = player.id === selfId ? COLORS.selfName : COLORS.text;
@@ -714,7 +720,7 @@ function drawPlayerLabel(player: Player, motion: Motion, now: number): void {
   // A sleeper: a "zZz" floating up and down above the bed.
   if (player.asleep) {
     const bob = Math.sin(now / 500) * 3;
-    ctx.font = `800 14px ${FONT}`;
+    ctx.font = `700 14px ${FONT}`;
     shadowText("z Z z", centerX + 18, top - 26 + bob, COLORS.sleepFull);
     return;
   }
@@ -730,7 +736,7 @@ function drawNpcLabel(npc: Npc): void {
   const centerX = screenX(npc.x) + TILE_SIZE / 2;
   ctx.textAlign = "center";
   ctx.textBaseline = "alphabetic";
-  ctx.font = `700 16px ${FONT}`;
+  ctx.font = `600 16px ${FONT}`;
   shadowText(npc.name.en, centerX, top - 26, COLORS.text);
   ctx.font = `14px ${FONT}`;
   shadowText(npc.name.pt, centerX, top - 9, COLORS.translation);
@@ -738,12 +744,6 @@ function drawNpcLabel(npc: Npc): void {
   const self = selfId ? players.get(selfId) : undefined;
   const near = self && Math.max(Math.abs(self.x - npc.x), Math.abs(self.y - npc.y)) <= TALK_RANGE;
   if (near && !balloons.current(npc.id, performance.now())) drawBubble(TERMS.sayHi, centerX, top - 46);
-}
-
-// The lesson board is taller than its tile too, like the shelves.
-function drawEasel(board: Position): void {
-  const height = EASEL_HEIGHT * PIXEL;
-  ctx.drawImage(easelSprite(), screenX(board.x), screenY(board.y) + TILE_SIZE - height, TILE_SIZE, height);
 }
 
 // Is your student standing next to a lesson board?
@@ -760,16 +760,10 @@ function drawLessonSigns(): void {
   const near = isNearLessonBoard();
   for (const board of lessonBoards) {
     const centerX = screenX(board.x) + TILE_SIZE / 2;
-    const top = screenY(board.y) + TILE_SIZE - EASEL_HEIGHT * PIXEL; // the top of the easel
+    const top = objectTopY({ ...board, kind: "easel", variant: 0 }); // the top of the easel
     if (near) drawBubble(TERMS.clickToStudy, centerX, top + 4);
     else drawSign(TERMS.lessons, centerX, top - 30);
   }
-}
-
-// The disco machine is taller than its tile too.
-function drawJukebox(machine: Position): void {
-  const height = JUKEBOX_HEIGHT * PIXEL;
-  ctx.drawImage(jukeboxSprite(), screenX(machine.x), screenY(machine.y) + TILE_SIZE - height, TILE_SIZE, height);
 }
 
 // Is your student standing next to a disco machine? (The server checks too.)
@@ -783,7 +777,7 @@ function drawJukeboxSigns(): void {
   const near = isNearJukebox();
   for (const machine of jukeboxes) {
     const centerX = screenX(machine.x) + TILE_SIZE / 2;
-    const top = screenY(machine.y) + TILE_SIZE - JUKEBOX_HEIGHT * PIXEL;
+    const top = objectTopY({ ...machine, kind: "jukebox", variant: 0 });
     if (near) drawBubble(TERMS.clickToListen, centerX, top + 4);
     else drawSign(TERMS.songs, centerX, top - 30);
   }
@@ -819,7 +813,7 @@ function drawBalloon(shown: ShownBalloon, mouthX: number, mouthY: number, center
   const height = BALLOON.pad * 2 + enLines.length * BALLOON.enLine + (ptLines.length ? 4 + ptLines.length * BALLOON.ptLine : 0) - 2;
   const rightStart = Math.max(mouthX + BALLOON.gap, centerX + labelHalf + 8);
   const leftEnd = Math.min(mouthX - BALLOON.gap, centerX - labelHalf - 8);
-  const onRight = rightStart + width <= canvas.width - 6;
+  const onRight = rightStart + width <= view.width - 6;
   const left = onRight ? rightStart : leftEnd - width;
   const top = Math.max(6, mouthY - 14 - height);
   const bottom = top + height;
@@ -904,7 +898,7 @@ function drawAllBalloons(now: number): void {
     if (!shown) continue;
     const mouth = mouthAt(npc.x, npc.y, npc.facing);
     const half = labelHalfWidth([
-      { text: npc.name.en, font: `700 16px ${FONT}` },
+      { text: npc.name.en, font: `600 16px ${FONT}` },
       { text: npc.name.pt, font: `14px ${FONT}` },
     ]);
     drawBalloon(shown, mouth.x, mouth.y, mouth.centerX, half);
@@ -917,7 +911,7 @@ function drawAllBalloons(now: number): void {
     if (!shown || !motion) continue;
     const pos = positionAt(motion, now);
     const mouth = mouthAt(pos.x, pos.y, player.facing);
-    const half = labelHalfWidth([{ text: player.name, font: `700 16px ${FONT}` }]);
+    const half = labelHalfWidth([{ text: player.name, font: `600 16px ${FONT}` }]);
     drawBalloon(shown, mouth.x, mouth.y, mouth.centerX, half);
   }
 }
@@ -958,7 +952,7 @@ function drawFloatingThings(now: number): void {
 function drawEveningLight(): void {
   ctx.globalCompositeOperation = "soft-light";
   ctx.fillStyle = COLORS.evening;
-  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.fillRect(0, 0, view.width, view.height);
   ctx.globalCompositeOperation = "source-over";
 }
 
@@ -967,6 +961,7 @@ function drawEveningLight(): void {
 let lastSleepText = "";
 
 function draw(now: number): void {
+  ctx.setTransform(view.ratio, 0, 0, view.ratio, 0, 0);
   if (!map || !mapImage || message) {
     drawMessage(message ?? TERMS.connecting);
     return;
@@ -975,14 +970,14 @@ function draw(now: number): void {
   updateCamera(now);
 
   ctx.fillStyle = COLORS.background;
-  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.fillRect(0, 0, view.width, view.height);
 
   // The university: one big picture, made once when we joined.
   ctx.drawImage(mapImage, -camera.x, -camera.y, mapImage.width * PIXEL, mapImage.height * PIXEL);
   drawClickMark(now);
   drawSparkles(now);
 
-  // Students, pets, NPCs and trees, back to front: whoever is
+  // Students, pets, NPCs and things, back to front: whoever is
   // lower on the screen is drawn last, so they appear in front.
   const things: { y: number; draw: () => void }[] = [];
   for (const player of players.values()) {
@@ -1000,10 +995,8 @@ function draw(now: number): void {
     }
   }
   for (const npc of npcs) things.push({ y: npc.y, draw: () => drawNpc(npc) });
-  for (const tree of trees) things.push({ y: tree.y, draw: () => drawTree(tree) });
-  for (const shelf of shelves) things.push({ y: shelf.y, draw: () => drawShelf(shelf) });
-  for (const board of lessonBoards) things.push({ y: board.y, draw: () => drawEasel(board) });
-  for (const machine of jukeboxes) things.push({ y: machine.y, draw: () => drawJukebox(machine) });
+  // A bed is drawn just before whoever is on its row (a sleeper covers it).
+  for (const thing of mapObjects) things.push({ y: thing.y - (thing.kind === "bed" ? 0.01 : 0), draw: () => drawObject(thing) });
   things.sort((a, b) => a.y - b.y).forEach((thing) => thing.draw());
   drawFloatingThings(now);
   drawEveningLight();
@@ -1373,6 +1366,15 @@ let question: LessonQuestion | null = null; // the question on screen
 let answered: LessonAnswer | null = null; // the server's answer to it, until Continue
 let chosen: number | null = null; // the option we picked, while the server checks it
 let openTrailWhenNear = false; // we clicked the board from far away and are walking there
+let greetWhenNear: Npc | null = null; // we clicked an NPC from far away: say hi when close
+let lastHi: LastHi | null = null; // the last automatic "hi", so a double click sends one
+
+// Say "hi" in the chat, as if typed. The server checks it and the NPC answers.
+function sayHiTo(npc: Npc): void {
+  socket.emit("chat", HI);
+  lastHi = { npcId: npc.id, at: performance.now() };
+  greetWhenNear = null;
+}
 
 function showView(view: HTMLElement): void {
   for (const other of [trailView, lessonView, finishView, tiredView]) other.hidden = other !== view;
@@ -2102,6 +2104,8 @@ function rememberPlayer(player: Player): void {
   if (player.id === selfId && !lessonPanel.hidden && !trailView.hidden) renderTrail();
   // We clicked the lesson board from far away: open the trail when we get there.
   if (player.id === selfId && openTrailWhenNear && isNearLessonBoard()) openLessonPanel();
+  // And for an NPC we clicked: say hi when close enough.
+  if (player.id === selfId && greetWhenNear && isWithin(player, greetWhenNear, TALK_RANGE)) sayHiTo(greetWhenNear);
   // The same for the disco machine.
   if (player.id === selfId && openSongsWhenNear && isNearJukebox()) openListenPanel();
   // And for a bed we right-clicked.
@@ -2128,14 +2132,11 @@ socket.on("init", (data: InitData) => {
   water = waterTiles(view, width, height);
   const gardenPlace = data.places.find((p) => p.kind === "garden");
   garden = gardenPlace ? gardenPlace.area : null;
-  trees = [];
-  shelves = [];
+  mapObjects = findMapObjects(view.tileAt, width, height);
   lessonBoards = [];
   jukeboxes = [];
   data.map.forEach((row, y) =>
     row.forEach((tile, x) => {
-      if (tile === TREE) trees.push({ x, y });
-      if (tile === SHELF) shelves.push({ x, y });
       if (tile === LESSON_BOARD) lessonBoards.push({ x, y });
       if (tile === JUKEBOX) jukeboxes.push({ x, y });
     }),
@@ -2229,11 +2230,12 @@ socket.on("songHeard", (data: { line: number; text: string }) => {
 socket.on("disconnect", () => {
   map = null;
   mapImage = null;
-  trees = [];
-  shelves = [];
+  mapObjects = [];
   lessonBoards = [];
   trail = null;
   openTrailWhenNear = false;
+  greetWhenNear = null;
+  lastHi = null;
   places = [];
   npcs = [];
   questList = [];
@@ -2383,6 +2385,15 @@ canvas.addEventListener("click", (event) => {
     openListenPanel();
     return;
   }
+  // Clicking an NPC says hi (after walking up to them when far).
+  const npc = npcAt(npcs, tile);
+  const self = players.get(selfId);
+  if (npc && self) {
+    const action = greetAction(self, npc, TALK_RANGE, lastHi, performance.now());
+    if (action === "sayHi") sayHiTo(npc);
+    if (action !== "walk") return;
+  }
+  greetWhenNear = npc ?? null;
   openTrailWhenNear = isLessonBoardAt(tile);
   openSongsWhenNear = isJukeboxAt(tile);
   openSleepWhenNear = null;
@@ -2408,6 +2419,7 @@ canvas.addEventListener("contextmenu", (event) => {
   }
   openTrailWhenNear = false;
   openSongsWhenNear = false;
+  greetWhenNear = null;
   openSleepWhenNear = tile;
   socket.emit("walkTo", tile);
   clickMark = { tile, at: performance.now() };
@@ -2417,7 +2429,8 @@ canvas.addEventListener("contextmenu", (event) => {
 canvas.addEventListener("mousemove", (event) => {
   const tile = tileAt(event);
   canvas.style.cursor =
-    isSelfAt(tile) || isLessonBoardAt(tile) || isJukeboxAt(tile) || isFreeBedAt(tile) ? "pointer" : "default";
+    isSelfAt(tile) || isLessonBoardAt(tile) || isJukeboxAt(tile) || isFreeBedAt(tile) || npcAt(npcs, tile)
+      ? "pointer" : "default";
 });
 
 // ---------- Keyboard ----------
@@ -2516,6 +2529,7 @@ window.addEventListener("keydown", (event) => {
   if (event.repeat) return; // the key is still held: the walking loop takes care of it
   openTrailWhenNear = false; // walking somewhere else
   openSleepWhenNear = null;
+  greetWhenNear = null;
   held.press(direction);
   tryStep(performance.now()); // a quick tap still takes one step
 });

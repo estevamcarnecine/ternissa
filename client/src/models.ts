@@ -15,7 +15,7 @@ import { darken } from "./spriteData";
 import { turnX, type Shape, type Vec3, type View } from "./model3d";
 
 const SKIN = "#f2c9a0";
-const EYES = "#2b2333";
+export const EYES = "#2b2333";
 const CHEEKS = "#f2a0a0";
 const HAIR_UNDER_HAT = "#6b4329";
 const GOLD = "#f6cf4f";
@@ -157,9 +157,6 @@ export function characterShapes(outfitId: string, colors: PartColors, frame: Fra
 
 // The picture size of a character: the smooth look (a) and the chunky look (b).
 export const CHARACTER_VIEW = { width: 32, height: 46, scale: 22, footRow: 43 };
-
-// A sleeper shows only their head on the pillow: the top rows of the picture.
-export const SLEEPER_HEAD_ROWS = 24;
 
 export function characterView(facing: Facing, size = CHARACTER_VIEW): View {
   return { ...size, yaw: YAW[facing] };
