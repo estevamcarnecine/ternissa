@@ -56,10 +56,9 @@ export class MusicPlayer {
     this.play();
   }
 
-  // The Music button: sound off or back on. Returns true if the sound is on.
-  toggleMuted(): boolean {
-    this.audio.muted = !this.audio.muted;
-    return !this.audio.muted;
+  // The music switches in Settings: quiet, or back on.
+  setMuted(muted: boolean): void {
+    this.audio.muted = muted;
   }
 
   // Quiet while a song plays in the Listening Room, then back on time.

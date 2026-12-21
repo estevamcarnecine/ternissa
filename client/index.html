@@ -77,12 +77,15 @@
         cursor: pointer;
       }
       /* Wooden buttons. */
-      #music-button,
+      #settings-button,
       #account-button,
       #account-create,
       #account-login,
       #account-logout,
       #account-close,
+      #name-save,
+      #settings-close,
+      .setting-switch,
       #quests-button,
       #shop-button,
       #outfit-close,
@@ -100,12 +103,15 @@
         color: var(--paper);
         transition: transform 0.08s;
       }
-      #music-button:hover,
+      #settings-button:hover,
       #account-button:hover,
       #account-create:hover,
       #account-login:hover,
       #account-logout:hover,
       #account-close:hover,
+      #name-save:hover,
+      #settings-close:hover,
+      .setting-switch:hover,
       #quests-button:hover,
       #shop-button:hover,
       #outfit-close:hover,
@@ -114,12 +120,15 @@
       #trail-close:hover {
         background: linear-gradient(180deg, #9a6a42, var(--wood-light));
       }
-      #music-button:active,
+      #settings-button:active,
       #account-button:active,
       #account-create:active,
       #account-login:active,
       #account-logout:active,
       #account-close:active,
+      #name-save:active,
+      #settings-close:active,
+      .setting-switch:active,
       #quests-button:active,
       #shop-button:active,
       #outfit-close:active,
@@ -129,16 +138,13 @@
         transform: translateY(2px);
         box-shadow: inset 0 2px 0 rgba(255, 230, 190, 0.25), 0 1px 0 #2a1c12;
       }
-      /* A lit Sound button means the music and sounds are on. */
-      #music-button[aria-pressed="true"] {
-        border-color: var(--gold);
-      }
 
       /* ---------- The outfit and quest panels: a sheet of paper over the map ---------- */
       #outfit-panel,
       #quests-panel,
       #shop-panel,
       #account-panel,
+      #settings-panel,
       #listen-panel,
       #lesson-panel,
       #sleep-panel {
@@ -153,6 +159,7 @@
       #quests-panel[hidden],
       #shop-panel[hidden],
       #account-panel[hidden],
+      #settings-panel[hidden],
       #listen-panel[hidden],
       #lesson-panel[hidden],
       #sleep-panel[hidden] {
@@ -162,6 +169,7 @@
       #quests-sheet,
       #shop-sheet,
       #account-sheet,
+      #settings-sheet,
       #listen-sheet,
       #lesson-sheet,
       #sleep-sheet {
@@ -181,6 +189,7 @@
       #quests-sheet .pt,
       #shop-sheet .pt,
       #account-sheet .pt,
+      #settings-sheet .pt,
       #listen-sheet .pt,
       #lesson-sheet .pt,
       #sleep-sheet .pt {
@@ -189,14 +198,16 @@
       #outfit-title .en,
       #quests-title .en,
       #shop-title .en,
-      #account-title .en {
+      #account-title .en,
+      #settings-title .en {
         font-size: 22px;
         font-weight: 700;
       }
       #outfit-title .pt,
       #quests-title .pt,
       #shop-title .pt,
-      #account-title .pt {
+      #account-title .pt,
+      #settings-title .pt {
         font-size: 16px;
       }
       /* Big panels scroll inside the map frame when the window is small. */
@@ -1065,6 +1076,80 @@
         cursor: wait;
       }
 
+      /* ---------- Settings: your name and the sound switches ---------- */
+      /* The same window asks a new student for their name (only the name part). */
+      #settings-sheet {
+        width: min(380px, calc(100% - 24px));
+        max-height: calc(100% - 24px);
+        overflow-y: auto;
+      }
+      #settings-sheet [hidden] {
+        display: none !important;
+      }
+      #settings-name-part,
+      #settings-sounds {
+        display: flex;
+        flex-direction: column;
+        align-items: stretch;
+        gap: 10px;
+        width: 100%;
+      }
+      #settings-sounds {
+        padding-top: 14px;
+        border-top: 2px dashed #d9c7a4;
+      }
+      #settings-welcome .en,
+      #name-error .en,
+      #name-saved .en {
+        font-size: 14px;
+      }
+      #settings-welcome .pt,
+      #name-error .pt,
+      #name-saved .pt {
+        font-size: 13px;
+      }
+      #name-error {
+        padding: 6px 10px;
+        background: #ffe1d6;
+        border: 2px solid #d0603a;
+        border-radius: 10px;
+      }
+      #name-saved {
+        padding: 6px 10px;
+        background: #e4f6d6;
+        border: 2px solid #58b23f;
+        border-radius: 10px;
+      }
+      /* A sound switch: its name on the left, On or Off on the right. */
+      .setting-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        text-align: left;
+      }
+      .setting-row .en {
+        font-weight: 700;
+      }
+      .setting-switch {
+        min-width: 110px;
+      }
+      #settings-sheet .setting-switch .pt {
+        color: #f3e2c6;
+      }
+      .setting-switch[aria-pressed="true"] {
+        background: linear-gradient(180deg, #6fc450, #4fa83a);
+        border-color: #a7e08c;
+        box-shadow: 0 3px 0 #2f7a24;
+      }
+      #settings-sheet .setting-switch[aria-pressed="true"] .pt {
+        color: #f4ffe8;
+      }
+      #name-save:disabled {
+        opacity: 0.6;
+        cursor: wait;
+      }
+
       /* ---------- The Listening Room: the song list, a song, and the end ---------- */
       #listen-sheet {
         width: min(560px, 92%);
@@ -1425,6 +1510,7 @@
       #quests-sheet,
       #shop-sheet,
       #account-sheet,
+      #settings-sheet,
       #listen-sheet,
       #lesson-sheet,
       #sleep-sheet {
@@ -1444,6 +1530,7 @@
       #quests-panel,
       #shop-panel,
       #account-panel,
+      #settings-panel,
       #listen-panel,
       #lesson-panel,
       #sleep-panel {
@@ -1463,12 +1550,15 @@
         }
       }
       /* Wooden buttons lift a little under the mouse and press down when clicked. */
-      #music-button,
+      #settings-button,
       #account-button,
       #account-create,
       #account-login,
       #account-logout,
       #account-close,
+      #name-save,
+      #settings-close,
+      .setting-switch,
       #quests-button,
       #shop-button,
       #outfit-close,
@@ -1480,12 +1570,15 @@
           box-shadow 0.12s ease-out,
           background 0.12s;
       }
-      #music-button:hover,
+      #settings-button:hover,
       #account-button:hover,
       #account-create:hover,
       #account-login:hover,
       #account-logout:hover,
       #account-close:hover,
+      #name-save:hover,
+      #settings-close:hover,
+      .setting-switch:hover,
       #quests-button:hover,
       #shop-button:hover,
       #outfit-close:hover,
@@ -1498,12 +1591,15 @@
           0 4px 0 #2a1c12,
           0 6px 12px rgba(0, 0, 0, 0.25);
       }
-      #music-button:active,
+      #settings-button:active,
       #account-button:active,
       #account-create:active,
       #account-login:active,
       #account-logout:active,
       #account-close:active,
+      #name-save:active,
+      #settings-close:active,
+      .setting-switch:active,
       #quests-button:active,
       #shop-button:active,
       #outfit-close:active,
@@ -1607,6 +1703,32 @@
           <div id="sleeping-energy"></div>
           <div id="sleeping-full"></div>
           <button id="sleeping-wake" class="green-button" type="button"></button>
+        </div>
+        <div id="settings-panel" hidden>
+          <form id="settings-sheet">
+            <div id="settings-title"></div>
+            <div id="settings-welcome"></div>
+            <div id="settings-name-part">
+              <label class="account-field">
+                <div id="name-label"></div>
+                <input id="settings-name" type="text" maxlength="16" autocomplete="off" spellcheck="false" />
+              </label>
+              <div id="name-error" hidden></div>
+              <div id="name-saved" hidden></div>
+              <button id="name-save" type="button"></button>
+            </div>
+            <div id="settings-sounds">
+              <div class="setting-row">
+                <div id="all-sounds-label"></div>
+                <button id="all-sounds-switch" class="setting-switch" type="button"></button>
+              </div>
+              <div class="setting-row">
+                <div id="music-label"></div>
+                <button id="music-switch" class="setting-switch" type="button"></button>
+              </div>
+            </div>
+            <button id="settings-close" type="button"></button>
+          </form>
         </div>
         <div id="account-panel" hidden>
           <form id="account-sheet">
@@ -1737,7 +1859,7 @@
           <button id="quests-button" type="button"></button>
           <button id="shop-button" type="button"></button>
           <button id="account-button" type="button"></button>
-          <button id="music-button" type="button" aria-pressed="true"></button>
+          <button id="settings-button" type="button"></button>
         </div>
         <div id="chat-hint"></div>
       </div>

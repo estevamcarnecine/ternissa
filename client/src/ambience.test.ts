@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { BIRD_WAIT, THROUGH_WALLS, ambientLevels, birdChirp, surfaceOf, waitBetween } from "./ambience";
-import { FENCE, FLOOR, FLOWERS, GRASS, HALL, PATH, WATER } from "./tileArt";
+import { BIRD_WAIT, THROUGH_WALLS, ambientLevels, birdChirp, waitBetween } from "./ambience";
 
 describe("ambientLevels", () => {
   it("has birds in the day and crickets at night", () => {
@@ -27,29 +26,6 @@ describe("ambientLevels", () => {
   it("keeps the night between 0 and 1", () => {
     expect(ambientLevels(5, true, undefined).crickets).toBe(1);
     expect(ambientLevels(-1, true, undefined).birds).toBe(1);
-  });
-});
-
-describe("surfaceOf", () => {
-  it("knows the garden: grass, flowers, fences and dirt paths", () => {
-    expect(surfaceOf(GRASS, "garden")).toBe("grass");
-    expect(surfaceOf(FLOWERS, undefined)).toBe("grass");
-    expect(surfaceOf(FENCE, undefined)).toBe("grass");
-    expect(surfaceOf(WATER, undefined)).toBe("grass");
-    expect(surfaceOf(PATH, undefined)).toBe("dirt");
-  });
-
-  it("knows the floors inside: stone halls, wood, carpet and the dance floor", () => {
-    expect(surfaceOf(HALL, undefined)).toBe("stone");
-    expect(surfaceOf(FLOOR, "classroom")).toBe("wood");
-    expect(surfaceOf(FLOOR, "library")).toBe("wood");
-    expect(surfaceOf(FLOOR, "dormitory")).toBe("carpet");
-    expect(surfaceOf(FLOOR, "listening")).toBe("dance");
-    expect(surfaceOf(FLOOR, "cafeteria")).toBe("stone");
-  });
-
-  it("sounds like wood for anything unknown", () => {
-    expect(surfaceOf(undefined, undefined)).toBe("wood");
   });
 });
 

@@ -2,7 +2,7 @@
 // and sends the student's requests: WASD or arrow keys to walk (hold to keep
 // walking), a click on a tile to walk there, chat messages (also to talk to
 // NPCs; everything said pops up as a speech balloon at the speaker's mouth),
-// outfit, color, pet and add-on changes (right-click yourself), lessons (click
+// outfit, color, pet and add-on changes (Ctrl + click yourself), lessons (click
 // the lesson board in Classroom 2 to open your trail) and the shop (spend the
 // gold from lessons on new outfits, pets and add-ons), the Listening Room
 // (click the disco machine, listen to a song and type the missing words), and the account panel
@@ -16,10 +16,11 @@ import "@fontsource/nunito/400.css";
 import "@fontsource/nunito/600.css";
 import "@fontsource/nunito/700.css";
 import { motionSettings, shouldBounce } from "./cozy";
-import { ambientLevels, surfaceOf } from "./ambience";
+import { ambientLevels } from "./ambience";
 import { SoundEngine } from "./soundEngine";
 import { TERMS, showTerm, type Term } from "./terms";
 import { MusicPlayer, type MusicInfo } from "./music";
+import { SETTINGS_STORAGE, musicPlays, onOffTerm, readSettings, soundsPlay, writeSettings } from "./settings";
 import { canvasSize, snap } from "./screen";
 import { greetAction, HI, isWithin, npcAt, type LastHi } from "./greeting";
 import { CHARACTER_VIEW, PET_VIEW } from "./models";
@@ -225,6 +226,7 @@ interface InitData {
   selfId: string;
   playerKey: string;
   account: string | null; // your account's username, or null for a guest
+  isNew: boolean; // a brand-new student: we ask for their name
   players: Player[];
 }
 // The server's answer to the words typed for one line of a song.
@@ -318,7 +320,19 @@ const outfitOptions = document.getElementById("outfit-options") as HTMLDivElemen
 const colorRows = document.getElementById("color-rows") as HTMLDivElement;
 const petOptions = document.getElementById("pet-options") as HTMLDivElement;
 const outfitClose = document.getElementById("outfit-close") as HTMLButtonElement;
-const musicButton = document.getElementById("music-button") as HTMLButtonElement;
+const settingsButton = document.getElementById("settings-button") as HTMLButtonElement;
+const settingsPanel = document.getElementById("settings-panel") as HTMLDivElement;
+const settingsSheet = document.getElementById("settings-sheet") as HTMLFormElement;
+const settingsTitle = document.getElementById("settings-title") as HTMLDivElement;
+const settingsWelcome = document.getElementById("settings-welcome") as HTMLDivElement;
+const settingsName = document.getElementById("settings-name") as HTMLInputElement;
+const nameError = document.getElementById("name-error") as HTMLDivElement;
+const nameSaved = document.getElementById("name-saved") as HTMLDivElement;
+const nameSave = document.getElementById("name-save") as HTMLButtonElement;
+const settingsSounds = document.getElementById("settings-sounds") as HTMLDivElement;
+const allSoundsSwitch = document.getElementById("all-sounds-switch") as HTMLButtonElement;
+const musicSwitch = document.getElementById("music-switch") as HTMLButtonElement;
+const settingsClose = document.getElementById("settings-close") as HTMLButtonElement;
 const questsButton = document.getElementById("quests-button") as HTMLButtonElement;
 const questsPanel = document.getElementById("quests-panel") as HTMLDivElement;
 const questsRows = document.getElementById("quests-rows") as HTMLDivElement;
@@ -394,7 +408,11 @@ showTerm(document.getElementById("outfit-section") as HTMLDivElement, TERMS.outf
 showTerm(document.getElementById("colors-section") as HTMLDivElement, TERMS.colors);
 showTerm(document.getElementById("pet-section") as HTMLDivElement, TERMS.pet);
 showTerm(outfitClose, TERMS.close);
-showTerm(musicButton, TERMS.sound);
+showTerm(settingsButton, TERMS.settings);
+showTerm(document.getElementById("name-label") as HTMLDivElement, TERMS.name);
+showTerm(document.getElementById("all-sounds-label") as HTMLDivElement, TERMS.allSounds);
+showTerm(document.getElementById("music-label") as HTMLDivElement, TERMS.music);
+showTerm(settingsClose, TERMS.close);
 showTerm(questsButton, TERMS.quests);
 showTerm(document.getElementById("quests-title") as HTMLDivElement, TERMS.quests);
 showTerm(questsClose, TERMS.close);
@@ -1506,6 +1524,7 @@ function isPanelOpen(): boolean {
     !lessonPanel.hidden ||
     !shopPanel.hidden ||
     !accountPanel.hidden ||
+    !settingsPanel.hidden ||
     !listenPanel.hidden ||
     !sleepPanel.hidden
   );
@@ -2387,7 +2406,7 @@ songNow.addEventListener("keydown", (event) => {
 // The song everyone hears (the server sends which one and which second, in "init").
 // Browsers only allow sound after a key press or click, so it starts then.
 const music = new MusicPlayer();
-// The sounds around you: birds, crickets, pages and footsteps (see ambience.ts).
+// The sounds around you: birds, crickets and pages (see ambience.ts).
 const sounds = new SoundEngine();
 window.addEventListener("keydown", () => {
   music.start();
@@ -2398,12 +2417,118 @@ window.addEventListener("pointerdown", () => {
   sounds.start();
 });
 
-// The Sound button turns the music and all the sounds off and back on.
-musicButton.addEventListener("click", () => {
-  const on = music.toggleMuted();
-  sounds.setOn(on);
-  musicButton.setAttribute("aria-pressed", String(on));
-  musicButton.blur(); // so the walking keys move you again
+// ---------- Settings: your name and the sound switches ----------
+//
+// The same window, with only the name part, greets a brand-new student.
+// The sound switches are kept in this browser (see settings.ts). The name
+// is checked and saved by the server.
+
+let soundSettings = readSettings(localStorage.getItem(SETTINGS_STORAGE));
+let welcoming = false; // the window greets a new student (only the name)
+let nameBusy = false; // we sent a name, the server is checking it
+
+// Play or quiet the music and the other sounds, as the switches say.
+function applySoundSettings(): void {
+  music.setMuted(!musicPlays(soundSettings));
+  sounds.setOn(soundsPlay(soundSettings));
+}
+applySoundSettings();
+
+function renderSettings(): void {
+  showTerm(settingsTitle, welcoming ? TERMS.whatsYourName : TERMS.settings);
+  settingsWelcome.hidden = !welcoming;
+  showTerm(settingsWelcome, TERMS.welcomeHelp);
+  showTerm(nameSave, welcoming ? TERMS.start : TERMS.saveName);
+  nameSave.disabled = nameBusy;
+  settingsSounds.hidden = welcoming;
+  settingsClose.hidden = welcoming;
+  showTerm(allSoundsSwitch, onOffTerm(soundSettings.allSounds));
+  allSoundsSwitch.setAttribute("aria-pressed", String(soundSettings.allSounds));
+  // The music can only play when "All sounds" is on.
+  showTerm(musicSwitch, onOffTerm(soundSettings.music));
+  musicSwitch.setAttribute("aria-pressed", String(soundSettings.music));
+  musicSwitch.disabled = !soundSettings.allSounds;
+}
+
+function showNameNote(error: Term | null, saved = false): void {
+  nameError.hidden = error === null;
+  if (error) showTerm(nameError, error);
+  nameSaved.hidden = !saved;
+  if (saved) showTerm(nameSaved, TERMS.nameSaved);
+}
+
+// welcome: a brand-new student (only the name, and "Start").
+function openSettingsPanel(welcome = false): void {
+  held.clear(); // stop walking while choosing
+  welcoming = welcome;
+  const self = selfId ? players.get(selfId) : undefined;
+  settingsName.value = self?.name ?? "";
+  showNameNote(null);
+  renderSettings();
+  settingsPanel.hidden = false;
+  if (welcome) {
+    settingsName.focus();
+    settingsName.select();
+  }
+}
+function closeSettingsPanel(): void {
+  settingsPanel.hidden = true;
+  welcoming = false;
+  (document.activeElement as HTMLElement | null)?.blur();
+}
+
+// Ask the server to change our name. It answers if the name is allowed.
+async function saveName(): Promise<void> {
+  if (nameBusy) return;
+  const self = selfId ? players.get(selfId) : undefined;
+  const typed = settingsName.value;
+  if (welcoming && self && typed.trim() === self.name) return closeSettingsPanel(); // kept the name
+  nameBusy = true;
+  showNameNote(null);
+  renderSettings();
+  let reply: { ok: true; name: string } | { ok: false; error: Term };
+  try {
+    reply = await socket.timeout(10_000).emitWithAck("rename", typed);
+  } catch {
+    reply = { ok: false, error: TERMS.noAnswer };
+  }
+  nameBusy = false;
+  renderSettings();
+  if (!reply.ok) return showNameNote(reply.error);
+  settingsName.value = reply.name;
+  if (welcoming) return closeSettingsPanel();
+  showNameNote(null, true);
+}
+
+settingsButton.addEventListener("click", () => {
+  if (settingsPanel.hidden) openSettingsPanel();
+  else closeSettingsPanel();
+  settingsButton.blur(); // so the walking keys move you again
+});
+settingsSheet.addEventListener("submit", (event) => {
+  event.preventDefault(); // Enter in the name field: save it (no page reload)
+  void saveName();
+});
+nameSave.addEventListener("click", () => void saveName());
+settingsName.addEventListener("keydown", (event) => {
+  if (event.key === "Escape") closeSettingsPanel();
+});
+settingsName.addEventListener("input", () => showNameNote(null));
+allSoundsSwitch.addEventListener("click", () => {
+  soundSettings = { ...soundSettings, allSounds: !soundSettings.allSounds };
+  localStorage.setItem(SETTINGS_STORAGE, writeSettings(soundSettings));
+  applySoundSettings();
+  renderSettings();
+});
+musicSwitch.addEventListener("click", () => {
+  soundSettings = { ...soundSettings, music: !soundSettings.music };
+  localStorage.setItem(SETTINGS_STORAGE, writeSettings(soundSettings));
+  applySoundSettings();
+  renderSettings();
+});
+settingsClose.addEventListener("click", closeSettingsPanel);
+settingsPanel.addEventListener("click", (event) => {
+  if (event.target === settingsPanel && !welcoming) closeSettingsPanel();
 });
 
 // ---------- Talking to the server ----------
@@ -2547,7 +2672,6 @@ function rememberPlayer(player: Player): void {
   motions.set(player.id, moveTo(oldMotion, player.x, player.y, now));
   // A step: dust puffs up at the first one, and the pond ripples beside it.
   if (before && !player.asleep && (before.x !== player.x || before.y !== player.y)) {
-    if (player.id === selfId) sounds.footstep(surfaceOf(map?.[player.y]?.[player.x], roomKindAt(player.x, player.y)));
     if (gentleness.dustPuffs && startsWalking(oldMotion, now)) puffs.push({ x: before.x + 0.5, y: before.y + 13 / 16, at: now });
     const pond = waterNextTo(player, (x, y) => map?.[y]?.[x] === WATER);
     if (pond && ripples.length < 30) ripples.push({ ...pond, at: now });
@@ -2620,6 +2744,7 @@ socket.on("init", (data: InitData) => {
   pets.clear();
   for (const player of data.players) rememberPlayer(player);
   message = null;
+  if (data.isNew) openSettingsPanel(true); // a brand-new student: what's your name?
 });
 
 socket.on("playerJoined", (player: Player) => rememberPlayer(player));
@@ -2843,10 +2968,15 @@ function isJukeboxAt(tile: Position): boolean {
 // Clicking a tile asks the server to walk you there. The server checks the
 // tile and finds the way around walls and furniture.
 // Clicking the lesson board opens your trail (after walking up to it).
+// Ctrl + click on yourself opens the outfit panel.
 canvas.addEventListener("click", (event) => {
   if (!map || !selfId) return;
   const tile = tileAt(event);
   if (tile.x < 0 || tile.y < 0 || tile.y >= map.length || tile.x >= map[0].length) return;
+  if ((event.ctrlKey || event.metaKey) && isSelfAt(tile)) {
+    openOutfitPanel();
+    return;
+  }
   if (isLessonBoardAt(tile) && isNearLessonBoard()) {
     openLessonPanel();
     return;
@@ -2871,13 +3001,13 @@ canvas.addEventListener("click", (event) => {
   clickMark = { tile, at: performance.now() };
 });
 
-// Right-clicking yourself opens the outfit panel. Right-clicking a free bed
-// asks if you want to sleep (after walking up to it). The browser's own
-// right-click menu never shows on the map.
+// Right-clicking a free bed asks if you want to sleep (after walking up to
+// it). The browser's own right-click menu never shows on the map. On a Mac,
+// Ctrl + click arrives here as a right-click: on yourself it opens the outfit panel.
 canvas.addEventListener("contextmenu", (event) => {
   event.preventDefault();
   const tile = tileAt(event);
-  if (isSelfAt(tile)) {
+  if (event.ctrlKey && isSelfAt(tile)) {
     openOutfitPanel();
     return;
   }
@@ -2895,7 +3025,7 @@ canvas.addEventListener("contextmenu", (event) => {
   clickMark = { tile, at: performance.now() };
 });
 
-// Show a hand cursor over yourself, so you know you can right-click.
+// Show a hand cursor over things you can click (yourself: Ctrl + click).
 canvas.addEventListener("mousemove", (event) => {
   const tile = tileAt(event);
   canvas.style.cursor =
@@ -2905,12 +3035,15 @@ canvas.addEventListener("mousemove", (event) => {
 
 // ---------- Keyboard ----------
 
-// Enter in the chat field sends the message. The server decides if it is allowed.
+// Enter in the chat field sends the message (the server decides if it is
+// allowed) and leaves the chat, so the walking keys move your student again.
+// Enter in an empty field just leaves the chat.
 chatForm.addEventListener("submit", (event) => {
   event.preventDefault(); // stop the browser from reloading the page
   const text = chatInput.value.trim();
   if (text) socket.emit("chat", text);
   chatInput.value = "";
+  chatInput.blur();
 });
 
 // Esc leaves the chat field, so the walking keys move your student again.
@@ -2940,6 +3073,7 @@ window.addEventListener("keydown", (event) => {
     closeShopPanel();
     closeLessonPanel();
     closeAccountPanel();
+    closeSettingsPanel();
     closeListenPanel();
     closeSleepPanel();
     return;

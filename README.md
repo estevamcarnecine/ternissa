@@ -25,7 +25,7 @@ _GIF coming soon._
 
 - **Learn English while you play:** every place and screen text is shown in English with the Portuguese below it (Library / Biblioteca, Garden / Jardim, Sleep points / Pontos de sono, ...).
 - **The university:** a 36×26 campus with **Classroom 1** and **Classroom 2** (Sala de aula 1 e 2), a **Library** (Biblioteca), a **Cafeteria** (Refeitório), the **Entrance Hall** (Hall de entrada), a **Dormitory** (Dormitório) and a fenced **Garden** (Jardim) outside with paths, flower beds, a pond and trees. Original cozy pixel art: desks, chalkboards, bookshelves, cafeteria tables, beds, stone hallways, wooden floors and trees you can stand behind. The map fills the browser window and the camera follows you. New students appear in Classroom 2, right next to the lesson board.
-- **Multiplayer:** every browser is a new student with a random name, and everyone sees everyone move in real time. Students can walk through each other, but not through the staff.
+- **Multiplayer:** every browser is a new student, and everyone sees everyone move in real time. Students can walk through each other, but not through the staff.
 - **Walking:** hold **W A S D** or an **arrow key** to keep walking, 4 tiles a second. Or **click a tile** and your student walks there by the shortest way, around walls and furniture (click furniture or a person and you stop right next to it). The server checks the speed and finds the way, so nobody can walk faster.
 - **Sleep points (energy):** every student has 100 sleep points (Pontos de sono). Only **mistakes** make you tired: every wrong answer in a lesson, every wrong word in a song and every "Not quite" from an NPC costs **10 points**. Walking and time cost nothing. At 0 you are **too tired** (Você está cansado demais!): the lesson, song or quest stops, nothing is earned, and new ones are refused until you sleep. You can still walk and chat. A small bar shows over students who are tired.
 - **Sleeping:** right-click a **Dormitory bed** you stand on or next to (or one far away, and you walk there first): **Do you want to sleep? / Você quer dormir?** Sleeping logs you out. Your character sleeps in the bed with a floating "z Z z" for everyone to see, and nobody can walk onto that bed. Your sleep points fill up while you are away: full after **30 minutes** (half of what was missing after 15). A sleeping screen shows the points filling up and the time left; **Wake up / Acordar** brings you back in your bed. Closing the browser without sleeping gives nothing back.
@@ -42,7 +42,9 @@ _GIF coming soon._
   - The server holds the words, checks every answer and never sends the right answer before you answer. You must stand next to the board to start a lesson.
 - **Shop:** the **Shop** (Loja) button opens the shop, where you spend gold on new outfits, pets and add-ons: **Artist** (Artista, a beret, 40), **Graduate** (Formando, a graduation cap, 80), **Fox** (Raposa, 50), **Owl** (Coruja, 70), **Glasses** (Óculos, 20), **Scarf** (Cachecol, 25), **Backpack** (Mochila, 35) and **Flower crown** (Coroa de flores, 45). The server checks the gold and gives the item; you can only wear what you bought. Everything else (the first three outfits and pets, and all colors) is free.
 - **Pixel-art characters:** short 16×16 characters that face the way they walk and slide smoothly from tile to tile.
-- **Outfits:** **right-click your character** to open a panel with three free shapes: **Traveler** (Viajante, a cap), **Guard** (Guarda, a helmet) and **Student** (Estudante, just hair), plus the ones you bought. Everyone starts as a Traveler; the server checks the choice and shows it to all players.
+- **Your name:** the first time you play, **What's your name? / Qual é o seu nome?** asks for your name. It starts with a random invented name: keep it or type your own, then press **Start / Começar**. A name has 2 to 16 letters (accents too, like "João") or numbers, with spaces between words; the server checks it and tells everyone. Change it any time in **Settings**.
+- **Settings** (Configurações), the button under the map: your **Name** (Nome), and two sound switches: **All sounds** (Todos os sons) turns the music and every other sound off or on; **Music** (Música) turns only the music off, so the birds, crickets and pages keep playing. The browser remembers the switches.
+- **Outfits:** **hold Ctrl and click your character** to open a panel with three free shapes: **Traveler** (Viajante, a cap), **Guard** (Guarda, a helmet) and **Student** (Estudante, just hair), plus the ones you bought. Everyone starts as a Traveler; the server checks the choice and shows it to all players.
 - **Add-ons:** wear one accessory you bought over your outfit (glasses, scarf, backpack or flower crown), or **None** (Nenhum). Pick it in the outfit panel. Only for looks.
 - **Outfit colors:** pick one of 10 colors for the **Head** (Cabeça), **Body** (Corpo), **Legs** (Pernas) and **Boots** (Botas). Colors stay when you change outfit. Hover a color to see its name in English and Portuguese.
 - **Pets:** a **Cat** (Gato), **Dog** (Cachorro) or **Bunny** (Coelho), or a pet you bought, follows you one tile behind. Everyone starts with a cat, and you can also pick **None** (Nenhum). Pets are only for looks.
@@ -54,7 +56,7 @@ _GIF coming soon._
   - The lyrics show line by line, with the Portuguese below. At a line with gaps the music stops: type the missing words and press Enter (**Replay line** plays it again). Capitals and punctuation do not count. A wrong word shows the right one, and the song goes on.
   - All gaps right gives 3 stars, 80% or more 2 stars, less 1 star; plus 10 XP and 5 gold per star. The best stars are saved.
   - The server keeps the missing words and checks every answer; the browser only gets the lines with blanks.
-- **Music:** a lo-fi song plays in the background and loops. The server keeps the music clock, so everyone hears the same part of the song at the same time. It starts at your first key press or click (browsers block sound before that). The **Sound** (Som) button turns the music and sounds off and on.
+- **Music:** a lo-fi song plays in the background and loops. The server keeps the music clock, so everyone hears the same part of the song at the same time. It starts at your first key press or click (browsers block sound before that). Turn it off in **Settings**.
 - **Speech balloons:** type a message of up to 100 characters and it pops up in a balloon at your student's mouth. Staff answer in balloons too, in English with the Portuguese below, one line after another. There is no chat log: talk to the people around you.
 - **Cozy art:** a little 3D look with light from the top-left, a warm golden-hour light, a different floor in each room (a rug in the library, checkered tiles in the cafeteria, a carpet in the dormitory), clocks, framed pictures, wall lamps, menu boards and curtains, lily pads on the pond, and small moving touches: dust in the window light, petals drifting over the garden, and sparkles on the water.
 - **The server is in charge:** the browser only sends requests ("move left", "walk to this tile", "chat", "this is my answer", "buy the fox"). The server checks every one and decides what happens, so players cannot cheat by changing the page.
@@ -127,12 +129,12 @@ Each line needs the second it starts in the audio file. Open <http://localhost:5
 | --- | --- |
 | W A S D or arrow keys | Walk (hold to keep walking) |
 | Mouse click | Walk to that tile |
-| Right-click yourself | Choose your outfit, its colors, your pet and your add-on |
+| Ctrl + click yourself | Choose your outfit, its colors, your pet and your add-on |
 | Quests button | See your quests and what to do next |
 | Shop button | Spend your gold on new outfits, pets and add-ons |
 | Click the lesson board | Open your lesson trail (1 to 4 pick an answer; building a sentence, 1 to 9 tap a word, Backspace takes it back, Enter checks; Enter continues) |
-| Sound button | Turn the music and sounds off or on |
-| Enter | Start typing, then Enter again to say it in a balloon (say "hi" near a staff member to start a quest) |
+| Settings button | Change your name; turn all sounds, or only the music, off or on |
+| Enter | Start typing, then Enter again to say it in a balloon and go back to walking (Enter with nothing typed, or Esc, also leaves the chat; say "hi" near a staff member to start a quest) |
 | Esc | Stop typing and go back to moving, or close a panel |
 
 ## Tests
@@ -203,6 +205,7 @@ ternissa/
 │       ├── motion.ts          Smooth sliding between tiles (only for looks)
 │       ├── petFollow.ts       How a pet follows its owner (only for looks)
 │       ├── music.ts           Plays the music on time with the server's clock
+│       ├── settings.ts        The Settings sound switches: what plays, and remembering them in the browser
 │       ├── terms.ts           Screen text in English + Portuguese
 │       └── *.test.ts          Tests for each file
 └── server/                    The game server (the source of truth)
@@ -227,7 +230,7 @@ ternissa/
         ├── songs.ts           The Listening Room: the 4 songs, gaps, answer checking and stars
         ├── english.ts         Reading English answers: short forms, greetings, goodbyes
         ├── chat.ts            The chat rule (100 character limit)
-        ├── names.ts           Random student names
+        ├── names.ts           Random student names, and the rule for names players choose
         ├── outfits.ts         The five outfits, in English + Portuguese
         ├── colors.ts          The 10 outfit colors and the four parts you can color
         ├── pets.ts            The five pets, in English + Portuguese

@@ -13,22 +13,10 @@ import {
   birdChirp,
   waitBetween,
   type AmbientLevels,
-  type Surface,
 } from "./ambience";
 
 const MASTER = 0.5; // the loudness of all these sounds together
 const SMOOTH = 0.8; // seconds to fade between levels (day to night, inside to outside)
-
-// How each floor sounds: a short burst of noise shaped by a filter, and for
-// hard floors a soft low knock.
-const STEPS: Record<Surface, { filter: BiquadFilterType; freq: number; q: number; ms: number; volume: number; knock: number }> = {
-  wood: { filter: "bandpass", freq: 700, q: 1.2, ms: 70, volume: 0.35, knock: 0.25 },
-  stone: { filter: "highpass", freq: 1800, q: 0.7, ms: 45, volume: 0.3, knock: 0.12 },
-  grass: { filter: "bandpass", freq: 3200, q: 0.6, ms: 110, volume: 0.22, knock: 0 },
-  dirt: { filter: "lowpass", freq: 1400, q: 0.8, ms: 90, volume: 0.3, knock: 0.05 },
-  carpet: { filter: "lowpass", freq: 450, q: 0.5, ms: 80, volume: 0.25, knock: 0.04 },
-  dance: { filter: "bandpass", freq: 1100, q: 2, ms: 55, volume: 0.3, knock: 0.2 },
-};
 
 export class SoundEngine {
   private audio: AudioContext | null = null;
@@ -72,35 +60,6 @@ export class SoundEngine {
   // How loud birds, crickets and pages are now (see ambientLevels).
   setLevels(levels: AmbientLevels): void {
     this.levels = levels;
-  }
-
-  // One footstep on a floor.
-  footstep(surface: Surface): void {
-    const audio = this.audio;
-    if (!audio || !this.master || !this.noise || this.loudness() === 0) return;
-    const step = STEPS[surface];
-    const now = audio.currentTime;
-    const seconds = step.ms / 1000;
-    const source = audio.createBufferSource();
-    source.buffer = this.noise;
-    source.playbackRate.value = 0.9 + Math.random() * 0.2; // no two steps the same
-    const filter = audio.createBiquadFilter();
-    filter.type = step.filter;
-    filter.frequency.value = step.freq * (0.9 + Math.random() * 0.2);
-    filter.Q.value = step.q;
-    const gain = this.envelope(now, seconds, step.volume);
-    source.connect(filter).connect(gain).connect(this.master);
-    source.start(now, Math.random() * 1.5, seconds + 0.05);
-
-    if (step.knock > 0) {
-      const knock = audio.createOscillator();
-      knock.frequency.setValueAtTime(150, now);
-      knock.frequency.exponentialRampToValueAtTime(70, now + 0.06);
-      const knockGain = this.envelope(now, 0.07, step.knock);
-      knock.connect(knockGain).connect(this.master);
-      knock.start(now);
-      knock.stop(now + 0.1);
-    }
   }
 
   // ---------- The background sounds ----------

@@ -25,14 +25,26 @@ export const TERMS = {
   pet: { en: "Pet", pt: "Mascote" },
   noPet: { en: "None", pt: "Nenhum" },
   close: { en: "Close", pt: "Fechar" },
-  sound: { en: "Sound", pt: "Som" }, // the button that turns music and sounds on and off
+  // The Settings window (also asks a new student for their name).
+  settings: { en: "Settings", pt: "Configurações" },
+  whatsYourName: { en: "What's your name?", pt: "Qual é o seu nome?" },
+  welcomeHelp: {
+    en: "Welcome to Ternissa University! Keep this name or type your own. You can change it later in Settings.",
+    pt: "Bem-vindo à Universidade Ternissa! Fique com este nome ou digite o seu. Você pode mudar depois em Configurações.",
+  },
+  name: { en: "Name", pt: "Nome" },
+  saveName: { en: "Save name", pt: "Salvar nome" },
+  start: { en: "Start", pt: "Começar" },
+  nameSaved: { en: "Name saved!", pt: "Nome salvo!" },
+  allSounds: { en: "All sounds", pt: "Todos os sons" },
+  music: { en: "Music", pt: "Música" },
   quests: { en: "Quests", pt: "Missões" }, // the button and the title of the quest list
   notStarted: { en: "Not started", pt: "Não iniciada" },
   inProgress: { en: "In progress", pt: "Em andamento" },
   questDone: { en: "Done", pt: "Concluída" },
   chatHint: {
-    en: "WASD or arrows: walk · Click: walk there · Enter: talk · Esc: back to the game · Right-click yourself: outfit",
-    pt: "WASD ou setas: andar · Clique: andar até lá · Enter: falar · Esc: voltar ao jogo · Clique direito em você: roupa",
+    en: "WASD or arrows: walk · Click: walk there · Enter: talk · Esc: back to the game · Ctrl + click yourself: outfit",
+    pt: "WASD ou setas: andar · Clique: andar até lá · Enter: falar · Esc: voltar ao jogo · Ctrl + clique em você: roupa",
   },
   chatPlaceholder: { en: "Press Enter to talk", pt: "Aperte Enter para falar" }, // inside the empty typing field
   sayHi: { en: "Click to say hi!", pt: "Clique para dizer oi!" }, // shown above an NPC when you are close

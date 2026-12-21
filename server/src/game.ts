@@ -7,7 +7,7 @@
 import { BED, JUKEBOX, LESSON_BOARD, PLACES, START_POSITION, tilesOf, worldMap, type Place, type Term, type TileMap } from "./map";
 import { MIN_STEP_GAP_MS, STEP_MS, tryMove, type Direction, type Position } from "./movement";
 import { findNextStep } from "./pathfinding";
-import { randomName, type RandomFn } from "./names";
+import { checkName, randomName, type NameCheck, type RandomFn } from "./names";
 import { DEFAULT_OUTFIT, isOutfitId, type OutfitId } from "./outfits";
 import { DEFAULT_COLORS, isBodyPart, isColorId, type OutfitColors } from "./colors";
 import { DEFAULT_PET, isPetChoice, type PetChoice } from "./pets";
@@ -399,6 +399,20 @@ export class Game {
     if (npc && tileDistance(player, npc.position) > LEAVE_RANGE) this.conversations.delete(player.id);
 
     return { moved, turned };
+  }
+
+  // ---------- Names ----------
+
+  // Handle a "rename" request: the name the student typed (the first time
+  // they play, or later in Settings). The server checks it (see checkName).
+  // Returns the name and the player when it changed, or why it is not allowed.
+  handleRename(id: string, input: unknown): (NameCheck & { player?: Player }) | undefined {
+    const player = this.players.get(id);
+    if (!player) return undefined;
+    const check = checkName(input);
+    if (!check.ok || check.name === player.name) return check;
+    player.name = check.name;
+    return { ...check, player: copyPlayer(player) };
   }
 
   // ---------- Outfits ----------

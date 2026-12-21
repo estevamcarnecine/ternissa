@@ -238,6 +238,33 @@ describe("moving", () => {
   });
 });
 
+describe("choosing a name", () => {
+  it("changes the name when the server allows it", () => {
+    const game = newGame();
+    game.addPlayer("a");
+    const result = game.handleRename("a", "  João  ");
+    expect(result).toMatchObject({ ok: true, name: "João", player: { id: "a", name: "João" } });
+    expect(game.getPlayer("a")?.name).toBe("João");
+  });
+
+  it("keeps the old name and says why when the name is not allowed", () => {
+    const game = newGame();
+    game.addPlayer("a");
+    expect(game.handleRename("a", "<script>")).toMatchObject({ ok: false });
+    expect(game.getPlayer("a")?.name).toBe("Tavorin");
+  });
+
+  it("tells nobody when the name is the same", () => {
+    const game = newGame();
+    game.addPlayer("a");
+    expect(game.handleRename("a", "Tavorin")).toEqual({ ok: true, name: "Tavorin" });
+  });
+
+  it("ignores players who are not in the game", () => {
+    expect(newGame().handleRename("nobody", "Ana")).toBeUndefined();
+  });
+});
+
 describe("changing outfit", () => {
   it("puts on the outfit the player picked", () => {
     const game = newGame();

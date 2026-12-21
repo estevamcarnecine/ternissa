@@ -1,10 +1,7 @@
 // The sounds around you (not the music): birds by day, crickets at night,
-// pages turning in the library, and your footsteps, which sound different on
-// wood, stone, grass, dirt, carpet and the dance floor.
+// and pages turning in the library. (Walking makes no sound.)
 // These are the rules: plain functions, so tests can check them. The sounds
 // themselves are made in soundEngine.ts (no sound files: all made by code).
-
-import { FLOOR, FLOWERS, GRASS, HALL, isOutdoorTile, PATH, TREE } from "./tileArt";
 
 // ---------- How loud each background sound is ----------
 
@@ -27,24 +24,6 @@ export function ambientLevels(night: number, outdoors: boolean, roomKind: string
     crickets: n * near,
     pages: roomKind === "library" ? 1 : 0,
   };
-}
-
-// ---------- Footsteps ----------
-
-export type Surface = "wood" | "stone" | "grass" | "dirt" | "carpet" | "dance";
-
-// What the ground under your feet is made of.
-export function surfaceOf(tile: number | undefined, roomKind: string | undefined): Surface {
-  if (tile === PATH) return "dirt";
-  if (tile === GRASS || tile === FLOWERS || tile === TREE || isOutdoorTile(tile)) return "grass";
-  if (tile === HALL) return "stone";
-  if (tile === FLOOR) {
-    if (roomKind === "dormitory") return "carpet";
-    if (roomKind === "listening") return "dance";
-    if (roomKind === "cafeteria") return "stone"; // the checkered tiles
-    if (roomKind === "hall") return "stone";
-  }
-  return "wood";
 }
 
 // ---------- When the next little sound comes ----------

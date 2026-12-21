@@ -100,6 +100,7 @@ interface Init {
   songs: { id: string; title: { en: string; pt: string }; level: { en: string; pt: string }; gaps: number }[];
   daily: { day: string; levels: { kind: string; name: { en: string; pt: string } }[] };
   openAll: boolean;
+  isNew: boolean;
   players: Player[];
 }
 
@@ -199,6 +200,36 @@ describe("moving", () => {
     a.emit("walkTo", { x: -5, y: 999 });
     a.emit("walkTo", { x: 18, y: 14 });
     expect(await firstStep).toMatchObject({ x: 18, y: 13 });
+  });
+});
+
+describe("names", () => {
+  it("says a new student is new, and a student who comes back is not", async () => {
+    const a = newClient();
+    const init = await waitFor<Init>(a, "init");
+    expect(init.isNew).toBe(true);
+    a.disconnect();
+    const again = newClient(init.playerKey);
+    expect((await waitFor<Init>(again, "init")).isNew).toBe(false);
+  });
+
+  it("changes a name, tells everyone and saves it", async () => {
+    const a = newClient();
+    const initA = await waitFor<Init>(a, "init");
+    const b = newClient();
+    await waitFor<Init>(b, "init");
+    const seenByB = waitFor(b, "player", (p: Player) => p.id === initA.selfId && p.name === "Ana Sol");
+    const reply = await a.emitWithAck("rename", " Ana  Sol ");
+    expect(reply).toEqual({ ok: true, name: "Ana Sol" });
+    await seenByB;
+    expect(store.load(initA.playerKey)).toMatchObject({ name: "Ana Sol" });
+  });
+
+  it("answers why a name is not allowed", async () => {
+    const a = newClient();
+    await waitFor<Init>(a, "init");
+    const reply = await a.emitWithAck("rename", "!");
+    expect(reply).toMatchObject({ ok: false, error: { en: expect.any(String), pt: expect.any(String) } });
   });
 });
 

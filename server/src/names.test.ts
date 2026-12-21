@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
+  NAME_ERROR,
+  checkName,
   NAME_ENDS,
   NAME_STARTS,
   pick,
@@ -44,5 +46,35 @@ describe("randomName", () => {
       expect(start).toBeDefined();
       expect(NAME_ENDS).toContain(name.slice(start!.length) as (typeof NAME_ENDS)[number]);
     }
+  });
+});
+
+describe("checkName", () => {
+  it("accepts 2 to 16 letters or numbers, with accents and spaces between words", () => {
+    expect(checkName("Lu")).toEqual({ ok: true, name: "Lu" });
+    expect(checkName("João Pedro")).toEqual({ ok: true, name: "João Pedro" });
+    expect(checkName("Ana 2")).toEqual({ ok: true, name: "Ana 2" });
+    expect(checkName("Abcdefghijklmnop")).toEqual({ ok: true, name: "Abcdefghijklmnop" });
+  });
+
+  it("drops spaces at the ends and joins spaces in a row", () => {
+    expect(checkName("  Mira   Sol  ")).toEqual({ ok: true, name: "Mira Sol" });
+  });
+
+  it("refuses names that are too short, too long, empty or not text", () => {
+    for (const bad of ["A", "", "   ", "Abcdefghijklmnopq", 42, null, undefined, ["Ana"]]) {
+      expect(checkName(bad)).toEqual({ ok: false, error: NAME_ERROR });
+    }
+  });
+
+  it("refuses symbols, line breaks and tabs", () => {
+    for (const bad of ["<b>Ana</b>", "Ana!", "Ana_Sol", "Ana\nSol", "Ana\tSol", "Ana.Sol"]) {
+      expect(checkName(bad).ok).toBe(false);
+    }
+  });
+
+  it("explains the rule in English and Portuguese", () => {
+    expect(NAME_ERROR.en).toContain("2 to 16");
+    expect(NAME_ERROR.pt).toContain("2 a 16");
   });
 });

@@ -40,6 +40,8 @@
 //   "move"         from a player: "up" | "down" | "left" | "right"
 //   "walkTo"       from a player: the tile they clicked, { x, y }
 //   "chat"         from a player: the message text (at most 100 characters)
+//   "rename"       from a player: the name they typed. Answers (acknowledgement)
+//                  { ok: true, name } or { ok: false, error } (English + Portuguese).
 //   "outfit"       from a player: the id of the outfit they picked
 //   "color"        from a player: { part, color }, for example { part: "legs", color: "red" }
 //   "pet"          from a player: the id of the pet they picked, or "none"
@@ -209,6 +211,7 @@ export function attachGame(io: Server, game: Game, store: PlayerStore): () => vo
       shop: SHOP_ITEMS,
       selfId: socket.id,
       playerKey, // the browser keeps this secret and sends it next time
+      isNew: !saved, // a brand-new student: the client asks for their name
       account: store.accountOf(playerKey) ?? null, // null: a guest, saved only in this browser
       players: game.getPlayers(),
     });
@@ -236,6 +239,17 @@ export function attachGame(io: Server, game: Game, store: PlayerStore): () => vo
       if (!talk) return;
       for (const hearer of talk.hearers) for (const line of talk.messages) io.to(hearer).emit("chat", line);
       if (talk.player) io.emit("player", talk.player); // their quests or sleep points changed
+    });
+
+    // The client typed a name. The server checks it, saves it and tells everyone.
+    socket.on("rename", (input: unknown, reply: unknown) => {
+      const result = game.handleRename(socket.id, input);
+      if (!result) return;
+      if (result.ok && result.player) {
+        io.emit("player", result.player);
+        save(socket.id);
+      }
+      if (typeof reply === "function") reply(result.ok ? { ok: true, name: result.name } : { ok: false, error: result.error });
     });
 
     // The client picked an outfit. The server checks it is one of ours.
