@@ -63,6 +63,16 @@ export const TERMS = {
   xp: { en: "XP", pt: "Experiência" }, // shown as "XP: 40"
   pickEnglish: { en: "Pick the English word", pt: "Escolha a palavra em inglês" },
   pickPortuguese: { en: "Pick the Portuguese word", pt: "Escolha a palavra em português" },
+  completeSentence: { en: "Complete the sentence", pt: "Complete a frase" },
+  writeInEnglish: { en: "Write this in English", pt: "Escreva isto em inglês" },
+  // The Daily Review: 6 new levels every day, after the last lesson of the course.
+  dailyReview: { en: "Daily Review", pt: "Revisão diária" },
+  todaysLevels: { en: "Today's levels", pt: "Níveis de hoje" },
+  readStory: { en: "Read the story", pt: "Leia a história" },
+  answerQuestion: { en: "Answer the question", pt: "Responda à pergunta" },
+  iReadIt: { en: "I read it", pt: "Eu li" },
+  boostWon: { en: "Double XP for 15 minutes!", pt: "XP em dobro por 15 minutos!" },
+  testMode: { en: "Test mode: everything is open", pt: "Modo de teste: tudo está aberto" },
   correct: { en: "Correct!", pt: "Correto!" },
   continue: { en: "Continue", pt: "Continuar" },
   quitLesson: { en: "Quit", pt: "Sair" },

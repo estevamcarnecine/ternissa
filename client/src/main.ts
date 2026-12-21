@@ -11,6 +11,13 @@
 // lesson answer, and only tells us the right one after we answered.
 
 import { io } from "socket.io-client";
+// Nunito: a rounded, friendly font (free OFL license), bundled with the game.
+import "@fontsource/nunito/400.css";
+import "@fontsource/nunito/600.css";
+import "@fontsource/nunito/700.css";
+import { motionSettings, shouldBounce } from "./cozy";
+import { ambientLevels, surfaceOf } from "./ambience";
+import { SoundEngine } from "./soundEngine";
 import { TERMS, showTerm, type Term } from "./terms";
 import { MusicPlayer, type MusicInfo } from "./music";
 import { canvasSize, snap } from "./screen";
@@ -22,21 +29,44 @@ import { frameAt, moveTo, positionAt, type Motion } from "./motion";
 import { directionTo, petTileAfterOwnerUpdate } from "./petFollow";
 import { bobPixels, isKnownPet, type Facing, type PartColors } from "./spriteData";
 import { HeldDirections, directionForKey, nextStepTime, type Direction } from "./input";
-import { JUKEBOX, LESSON_BOARD, isOpenTileKind } from "./tileArt";
+import { JUKEBOX, LESSON_BOARD, WATER, isOpenTileKind, isOutdoorTile } from "./tileArt";
+import {
+  breathLift,
+  butterflies,
+  isBlinking,
+  lookAround,
+  puffAt,
+  rippleAt,
+  seedOf,
+  startsWalking,
+  treeSway,
+  waterNextTo,
+  PUFF_MS,
+  RIPPLE_MS,
+} from "./alive";
 import {
   TRAIL_WIDTH,
   answerFeedback,
   instruction,
   afterAnswer,
+  boostMinutesLeft,
+  boostTerm,
+  dailyLevel,
+  builtText,
   lostStar,
   progressPercent,
   spotToShow,
   starRow,
   trailLayout,
   trailPath,
+  toggleTile,
   unitSpots,
   type LessonStars,
+  type DailyInfo,
+  type QuestionKind,
+  type ReviewInfo,
   type TrailInfo,
+  type TrailOptions,
 } from "./trail";
 import { energyWhileSleeping, fullInTerm, isBedAt, isNextTo, mistakeCostTerm, type Position as TilePosition } from "./sleeping";
 import { questNextStep, questStatus, type QuestInfo, type QuestProgress } from "./questList";
@@ -57,6 +87,18 @@ import {
   type SongSheet,
 } from "./listening";
 import { dustMotes, litWindows, petals, sparkles, waterTiles } from "./ambient";
+import {
+  DAY_PART_TERMS,
+  darknessOf,
+  daylightAt,
+  dayPartAt,
+  fireflies,
+  hourNow,
+  lightsOf,
+  pondStars,
+  type Daylight,
+  type Light,
+} from "./daylight";
 
 // ---------- The shapes the server sends ----------
 
@@ -111,35 +153,42 @@ interface Player {
   gold: number; // earned in lessons, spent in the shop
   owned: string[]; // what they bought in the shop
   songs: Record<string, number>; // the best stars of each song finished in the Listening Room
+  review: ReviewInfo; // the Daily Review: today's stars and the XP boost
 }
 // An accessory worn over the outfit, like glasses.
 interface AddonChoice {
   id: string;
   name: Term;
 }
-// A lesson question: the word in one language, the options in the other.
+// A lesson question. A word: the word in one language, the options in the
+// other. A gap: the sentence with "___", its Portuguese, and the words to
+// pick from. A sentence to build: the Portuguese, and the English word tiles.
 // The server never says which option is right before we answer.
 interface LessonQuestion {
   lessonId: string;
+  kind: QuestionKind;
   prompt: string;
+  hint?: string; // a gap: the whole sentence in Portuguese; a story or a question: its Portuguese
+  lines?: Term[]; // a story to read: every line in English and Portuguese
   show: "en" | "pt";
-  options: string[];
+  options: string[]; // the options, or the tiles of a sentence to build
   done: number;
   total: number;
   stars: number; // the stars they would get now (3, 2 or 1)
 }
-// After answering: the right option, every word in both languages, and the
-// next question or, at the end, the stars and XP.
+// After answering: the right option (-1 when building a sentence), the word
+// or whole sentence in both languages, every option of a word question in
+// both languages, and the next question or, at the end, the stars and XP.
 interface LessonAnswer {
   correct: boolean;
   answer: number;
-  word: Term;
+  solution: Term;
   options: Term[];
   done: number;
   total: number;
   stars: number; // the stars they would get now: 3, 2 or 1
   next?: LessonQuestion;
-  finished?: { stars: number; best: number; xp: number; gold: number };
+  finished?: { stars: number; best: number; xp: number; gold: number; boost?: number }; // boost: the final challenge won double XP
   tooTired?: true; // this mistake took the last sleep points: the lesson stopped, nothing earned
 }
 // A person run by the game, like Teacher Nilo.
@@ -168,6 +217,8 @@ interface InitData {
   npcs: Npc[];
   quests: QuestInfo[];
   lessons: TrailInfo;
+  daily: DailyInfo; // today's 6 levels of the Daily Review
+  openAll: boolean; // test mode: every lesson and the Daily Review are open
   addons: AddonChoice[];
   shop: ShopItem[];
   songs: SongInfo[];
@@ -211,7 +262,13 @@ const COLORS = {
   noteEdge: "#5872a8",
   dust: "#fff4d6",
   sparkle: "#ffffff",
-  evening: "rgba(255, 168, 92, 0.32)", // a warm golden-hour light over everything
+  night: [40, 48, 92], // the blue of the night (see daylight.ts)
+  firefly: "#fff6a0",
+  butterflyBody: "#3b2a1c",
+  puff: "#e9dcc0",
+  ripple: "rgba(255, 255, 255, 0.9)",
+  pondStar: "#ffffff",
+  dayPill: "rgba(46, 33, 23, 0.72)",
   text: "#ffffff",
   textShadow: "rgba(0, 0, 0, 0.6)",
   selfName: "#ffd27a", // your own name, so you can find yourself
@@ -230,7 +287,14 @@ const COLORS = {
   messageBack: "#2e2117",
 };
 
-const FONT = "system-ui, -apple-system, 'Segoe UI', sans-serif";
+const FONT = "Nunito, system-ui, -apple-system, 'Segoe UI', sans-serif";
+// The canvas only uses a font once it is loaded: ask for it right away.
+for (const weight of [400, 600, 700]) void document.fonts?.load(`${weight} 16px Nunito`);
+
+// Less motion for people who asked their computer for it (see cozy.ts).
+const reduceMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)");
+let gentleness = motionSettings(reduceMotion?.matches ?? false);
+reduceMotion?.addEventListener?.("change", () => (gentleness = motionSettings(reduceMotion.matches)));
 
 
 const stage = document.getElementById("stage") as HTMLDivElement;
@@ -263,6 +327,8 @@ const lessonPanel = document.getElementById("lesson-panel") as HTMLDivElement;
 const trailView = document.getElementById("trail-view") as HTMLDivElement;
 const trailTitle = document.getElementById("trail-title") as HTMLDivElement;
 const trailXp = document.getElementById("trail-xp") as HTMLDivElement;
+const trailTest = document.getElementById("trail-test") as HTMLDivElement;
+const trailDaily = document.getElementById("trail-daily") as HTMLButtonElement;
 const trailBox = document.getElementById("trail-path") as HTMLDivElement;
 const trailClose = document.getElementById("trail-close") as HTMLButtonElement;
 const lessonView = document.getElementById("lesson-view") as HTMLDivElement;
@@ -271,6 +337,11 @@ const lessonProgress = document.getElementById("lesson-progress-fill") as HTMLDi
 const lessonInstruction = document.getElementById("lesson-instruction") as HTMLDivElement;
 const lessonPrompt = document.getElementById("lesson-prompt") as HTMLDivElement;
 const lessonOptions = document.getElementById("lesson-options") as HTMLDivElement;
+const lessonStory = document.getElementById("lesson-story") as HTMLDivElement;
+const lessonBuild = document.getElementById("lesson-build") as HTMLDivElement;
+const lessonLine = document.getElementById("lesson-line") as HTMLDivElement;
+const lessonTiles = document.getElementById("lesson-tiles") as HTMLDivElement;
+const lessonCheck = document.getElementById("lesson-check") as HTMLButtonElement;
 const lessonFeedback = document.getElementById("lesson-feedback") as HTMLDivElement;
 const lessonContinue = document.getElementById("lesson-continue") as HTMLButtonElement;
 const lessonStars = document.getElementById("lesson-stars") as HTMLDivElement;
@@ -312,6 +383,7 @@ const finishView = document.getElementById("finish-view") as HTMLDivElement;
 const finishStars = document.getElementById("finish-stars") as HTMLDivElement;
 const finishBest = document.getElementById("finish-best") as HTMLDivElement;
 const finishXp = document.getElementById("finish-xp") as HTMLDivElement;
+const finishBoost = document.getElementById("finish-boost") as HTMLDivElement;
 const finishContinue = document.getElementById("finish-continue") as HTMLButtonElement;
 showTerm(document.getElementById("chat-hint") as HTMLDivElement, TERMS.chatHint);
 // The typing field's hint, in English and Portuguese on one line.
@@ -358,6 +430,7 @@ showTerm(document.getElementById("addon-section") as HTMLDivElement, TERMS.addon
 showTerm(document.getElementById("outfit-hint") as HTMLDivElement, TERMS.buyInShop);
 showTerm(lessonQuit, TERMS.quitLesson);
 showTerm(lessonContinue, TERMS.continue);
+showTerm(lessonCheck, TERMS.check);
 showTerm(document.getElementById("songs-title") as HTMLDivElement, TERMS.chooseSong);
 showTerm(songsClose, TERMS.close);
 showTerm(songStop, TERMS.stopSong);
@@ -406,8 +479,17 @@ let jukeboxes: Position[] = []; // the disco machines where students play songs
 let songList: SongInfo[] = []; // the songs of the Listening Room (from the server)
 let openSongsWhenNear = false; // we clicked the disco machine from far away and are walking there
 let trail: TrailInfo | null = null; // the units and their lessons (from the server)
+let daily: DailyInfo | null = null; // today's levels of the Daily Review (from the server)
+let openAll = false; // the server runs in test mode: everything is open
 // For the small moving touches (see ambient.ts).
 let windowsWithLight: Position[] = [];
+let lights: Light[] = []; // lamps, windows and the disco machine (see daylight.ts)
+let darkMap: HTMLCanvasElement | null = null; // how dark each tile gets at night, one pixel per tile
+const FIREFLIES = 16;
+const BUTTERFLIES = 7;
+// Little moments that come and go (see alive.ts): dust puffs and pond ripples.
+let puffs: { x: number; y: number; at: number }[] = [];
+let ripples: { x: number; y: number; at: number }[] = [];
 let water: Position[] = [];
 let garden: Area | null = null;
 const PETALS = 14;
@@ -555,10 +637,21 @@ function drawMessage(term: Term): void {
 
 // A thing on the map (a tree, a desk, a bed...), standing on its tile like
 // a character. Tall things reach up over the tile above.
-function drawObject(thing: MapObject): void {
+// The picture row where a tree's leaves start to lean in the wind: the top
+// of the tree moves, the trunk and the lower leaves stay.
+const TREETOP_ROW = 30;
+
+function drawObject(thing: MapObject, now: number): void {
   const sprite = objectSprite(thing.kind, thing.variant);
   const left = screenX(thing.x) + TILE_SIZE / 2 - (sprite.width * MODEL_PIXEL) / 2;
-  drawModel(sprite, left, feetY(thing.y), OBJECT_VIEW.footRow);
+  const feet = feetY(thing.y);
+  const lean = thing.kind === "tree" && gentleness.treeSway ? treeSway(now, thing.x, thing.y) : 0;
+  if (lean === 0) return drawModel(sprite, left, feet, OBJECT_VIEW.footRow);
+  const top = feet - OBJECT_VIEW.footRow * MODEL_PIXEL;
+  const w = sprite.width;
+  ctx.drawImage(sprite, 0, 0, w, TREETOP_ROW, left + lean * MODEL_PIXEL, top, w * MODEL_PIXEL, TREETOP_ROW * MODEL_PIXEL);
+  const rest = sprite.height - TREETOP_ROW;
+  ctx.drawImage(sprite, 0, TREETOP_ROW, w, rest, left, top + TREETOP_ROW * MODEL_PIXEL, w * MODEL_PIXEL, rest * MODEL_PIXEL);
 }
 
 // Where the top of a thing's picture is on the screen (for signs above it).
@@ -675,6 +768,24 @@ function drawModel(sprite: HTMLCanvasElement, left: number, feet: number, footRo
   ctx.drawImage(sprite, left, top, sprite.width * MODEL_PIXEL, sprite.height * MODEL_PIXEL);
 }
 
+// The picture row of a character's waist: above it, the chest and head
+// rise one pixel while breathing in (see alive.ts).
+const WAIST_ROW = 30;
+
+// A character standing still breathes: the top of the picture (from the
+// waist up) is drawn one pixel higher, and the row at the waist stretches.
+function drawBreathing(sprite: HTMLCanvasElement, left: number, feet: number, lift: 0 | 1): void {
+  if (lift === 0) return drawModel(sprite, left, feet, CHARACTER_VIEW.footRow);
+  const top = feet - CHARACTER_VIEW.footRow * MODEL_PIXEL;
+  const w = sprite.width;
+  // Rows 0..WAIST_ROW go one pixel up; the waist row is drawn again in its
+  // own place below them, so there is no gap.
+  const upper = WAIST_ROW + 1;
+  ctx.drawImage(sprite, 0, 0, w, upper, left, top - MODEL_PIXEL, w * MODEL_PIXEL, upper * MODEL_PIXEL);
+  const lower = sprite.height - WAIST_ROW;
+  ctx.drawImage(sprite, 0, WAIST_ROW, w, lower, left, top + WAIST_ROW * MODEL_PIXEL, w * MODEL_PIXEL, lower * MODEL_PIXEL);
+}
+
 function drawPlayer(player: Player, motion: Motion, now: number): void {
   if (player.asleep) return drawSleeper(player);
   const pos = positionAt(motion, now);
@@ -682,9 +793,12 @@ function drawPlayer(player: Player, motion: Motion, now: number): void {
   const feet = feetY(pos.y);
   drawShadow(left + TILE_SIZE / 2, feet);
   const frame = frameAt(motion, now);
-  const sprite = characterSprite(player.outfit, partColors(player), player.facing, frame, player.addon);
-  // The body bobs up when the feet pass each other (the shadow stays on the ground).
-  drawModel(sprite, left, feet, CHARACTER_VIEW.footRow, bobPixels(frame) * PIXEL);
+  const seed = seedOf(player.id);
+  const sprite = characterSprite(player.outfit, partColors(player), player.facing, frame, player.addon, isBlinking(now, seed));
+  // Standing still: slow breathing. Walking: the body bobs up when the feet
+  // pass each other (the shadow stays on the ground).
+  if (frame === "stand") drawBreathing(sprite, left, feet, gentleness.breathing ? breathLift(now, seed) : 0);
+  else drawModel(sprite, left, feet, CHARACTER_VIEW.footRow, bobPixels(frame) * PIXEL);
 }
 
 // A student sleeping in a bed: the bed drawn again with their head on the
@@ -695,11 +809,15 @@ function drawSleeper(player: Player): void {
   drawModel(sprite, left, feetY(player.y), OBJECT_VIEW.footRow);
 }
 
-function drawNpc(npc: Npc): void {
+// An NPC breathes, blinks, and now and then looks around.
+function drawNpc(npc: Npc, now: number): void {
   const left = screenX(npc.x);
   const feet = feetY(npc.y);
   drawShadow(left + TILE_SIZE / 2, feet);
-  drawModel(characterSprite(npc.outfit, partColors(npc), npc.facing, "stand"), left, feet, CHARACTER_VIEW.footRow);
+  const seed = seedOf(npc.id);
+  const facing = lookAround(npc.facing, now, seed);
+  const sprite = characterSprite(npc.outfit, partColors(npc), facing, "stand", "none", isBlinking(now, seed));
+  drawBreathing(sprite, left, feet, gentleness.breathing ? breathLift(now, seed) : 0);
 }
 
 // The name (and, when tired, the sleep bar) above a character. Drawn after everyone and
@@ -937,23 +1055,182 @@ function drawSparkles(now: number): void {
   }
 }
 
-// Dust in the window light, and petals over the garden.
-function drawFloatingThings(now: number): void {
-  for (const mote of dustMotes(windowsWithLight, now)) dot(mote.x, mote.y, COLORS.dust, mote.alpha);
+// Dust in the window light, and petals over the garden. Both only in the
+// daylight: they fade away as the lamps come on.
+function drawFloatingThings(now: number, light: Daylight): void {
+  const day = 1 - light.lamps;
+  if (day <= 0) return;
+  for (const mote of dustMotes(windowsWithLight, now)) dot(mote.x, mote.y, COLORS.dust, mote.alpha * day);
   if (garden) {
     for (const petal of petals(garden, PETALS, now)) {
-      dot(petal.x, petal.y, petal.color, petal.alpha);
-      dot(petal.x + 1 / 16, petal.y + 1 / 16, petal.color, petal.alpha * 0.7);
+      dot(petal.x, petal.y, petal.color, petal.alpha * day);
+      dot(petal.x + 1 / 16, petal.y + 1 / 16, petal.color, petal.alpha * 0.7 * day);
+    }
+    // Butterflies: a dark body, wings open on both sides or closed above it.
+    for (const b of butterflies(garden, BUTTERFLIES, now)) {
+      if (b.open) {
+        dot(b.x - 1 / 16, b.y, b.color, day);
+        dot(b.x + 1 / 16, b.y, b.color, day);
+      } else {
+        dot(b.x, b.y - 1 / 16, b.color, day);
+      }
+      dot(b.x, b.y, COLORS.butterflyBody, day);
     }
   }
 }
 
-// A soft warm light over the world, like the end of a sunny afternoon.
-function drawEveningLight(): void {
+// Little dust clouds where someone took their first step, and rings on
+// the pond where someone walked by. Old ones are forgotten.
+function drawPuffsAndRipples(now: number): void {
+  puffs = puffs.filter((p) => now - p.at < PUFF_MS);
+  ripples = ripples.filter((r) => now - r.at < RIPPLE_MS);
+  ctx.fillStyle = COLORS.puff;
+  for (const puff of puffs) {
+    for (const bit of puffAt(now - puff.at)) {
+      ctx.globalAlpha = bit.alpha;
+      ctx.beginPath();
+      ctx.arc((puff.x + bit.dx) * TILE_SIZE - camera.x, (puff.y + bit.dy) * TILE_SIZE - camera.y, bit.size * TILE_SIZE, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+  ctx.strokeStyle = COLORS.ripple;
+  ctx.lineWidth = 2;
+  for (const ripple of ripples) {
+    const ring = rippleAt(now - ripple.at);
+    if (!ring) continue;
+    ctx.globalAlpha = ring.alpha;
+    ctx.beginPath();
+    const r = ring.radius * TILE_SIZE;
+    ctx.ellipse((ripple.x + 0.5) * TILE_SIZE - camera.x, (ripple.y + 0.5) * TILE_SIZE - camera.y, r, r * 0.55, 0, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+  ctx.globalAlpha = 1;
+}
+
+// ---------- The sounds around you (see ambience.ts) ----------
+
+// Which room a tile is in ("library", "garden"...), if any.
+function roomKindAt(x: number, y: number): string | undefined {
+  return places.find((p) => x >= p.area.minX && x <= p.area.maxX && y >= p.area.minY && y <= p.area.maxY)?.kind;
+}
+
+// Twice a second: birds or crickets, loud outside and soft inside, and pages
+// in the library, depending on the hour and where you stand.
+let ambienceCheckedAt = -Infinity;
+function updateAmbience(light: Daylight, now: number): void {
+  if (now - ambienceCheckedAt < 500) return;
+  ambienceCheckedAt = now;
+  const self = selfId ? players.get(selfId) : undefined;
+  if (!self) return;
+  const outdoors = isOutdoorTile(map?.[self.y]?.[self.x]);
+  sounds.setLevels(ambientLevels(light.lamps, outdoors, roomKindAt(self.x, self.y)));
+}
+
+// ---------- Day and night (see daylight.ts) ----------
+
+// The night's darkness map: one pixel per tile, more see-through inside the
+// buildings. Drawn stretched and smoothed, so the dark fades softly.
+function makeDarkMap(view: { tileAt(x: number, y: number): number | undefined }, width: number, height: number): HTMLCanvasElement {
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
+  const pictureCtx = canvas.getContext("2d")!;
+  const image = pictureCtx.createImageData(width, height);
+  const [r, g, b] = COLORS.night;
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const i = (y * width + x) * 4;
+      image.data[i] = r;
+      image.data[i + 1] = g;
+      image.data[i + 2] = b;
+      image.data[i + 3] = Math.round(darknessOf(view, x, y) * 255);
+    }
+  }
+  pictureCtx.putImageData(image, 0, 0);
+  return canvas;
+}
+
+// A soft round glow in one color, made once and reused.
+const glows = new Map<string, HTMLCanvasElement>();
+function glow(color: string): HTMLCanvasElement {
+  let picture = glows.get(color);
+  if (!picture) {
+    picture = document.createElement("canvas");
+    picture.width = picture.height = 64;
+    const g = picture.getContext("2d")!;
+    const gradient = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+    gradient.addColorStop(0, color);
+    gradient.addColorStop(0.35, color + "99");
+    gradient.addColorStop(1, color + "00");
+    g.fillStyle = gradient;
+    g.fillRect(0, 0, 64, 64);
+    glows.set(color, picture);
+  }
+  return picture;
+}
+
+// A glow centered on a spot of the map (in tiles), radius tiles big.
+function drawGlow(color: string, x: number, y: number, radius: number, alpha: number): void {
+  if (alpha <= 0.01) return;
+  const size = radius * 2 * TILE_SIZE;
+  const left = x * TILE_SIZE - camera.x - size / 2;
+  const top = y * TILE_SIZE - camera.y - size / 2;
+  if (left > view.width || top > view.height || left + size < 0 || top + size < 0) return; // off the screen
+  ctx.globalAlpha = Math.min(1, alpha);
+  ctx.drawImage(glow(color), left, top, size, size);
+}
+
+// The light of the hour over the whole world: a soft color, the night's
+// darkness, then warm lamps, glowing windows, fireflies and pond stars.
+function drawDaylight(now: number, light: Daylight): void {
+  const [r, g, b, a] = light.tint;
+  ctx.save();
   ctx.globalCompositeOperation = "soft-light";
-  ctx.fillStyle = COLORS.evening;
+  ctx.fillStyle = `rgba(${Math.round(r)}, ${Math.round(g)}, ${Math.round(b)}, ${a})`;
   ctx.fillRect(0, 0, view.width, view.height);
-  ctx.globalCompositeOperation = "source-over";
+
+  if (light.dark > 0 && darkMap && map) {
+    ctx.globalCompositeOperation = "multiply";
+    ctx.globalAlpha = light.dark;
+    ctx.imageSmoothingEnabled = true; // soft edges between dark and less dark
+    ctx.drawImage(darkMap, -camera.x, -camera.y, darkMap.width * TILE_SIZE, darkMap.height * TILE_SIZE);
+    ctx.imageSmoothingEnabled = false;
+  }
+
+  if (light.lamps > 0) {
+    ctx.globalCompositeOperation = "screen";
+    for (const lamp of lights) {
+      const flicker = gentleness.lampFlicker ? 0.93 + 0.07 * Math.sin(now / 260 + lamp.x * 3.1) : 1; // a candle-like flicker
+      drawGlow(lamp.color, lamp.x, lamp.y, lamp.radius, lamp.strength * light.lamps * flicker);
+    }
+    if (garden) {
+      for (const fly of fireflies(garden, FIREFLIES, now)) {
+        drawGlow(COLORS.firefly, fly.x, fly.y, 0.35, fly.alpha * light.lamps * 0.9);
+      }
+    }
+    for (const star of pondStars(water, now)) drawGlow(COLORS.pondStar, star.x, star.y, 0.12, star.alpha * light.lamps);
+  }
+  ctx.restore();
+}
+
+// The part of the day, top-left: English, the Portuguese below.
+function drawDayPart(hour: number): void {
+  const term = DAY_PART_TERMS[dayPartAt(hour)];
+  ctx.font = `600 14px ${FONT}`;
+  const enWidth = ctx.measureText(term.en).width;
+  ctx.font = `12px ${FONT}`;
+  const width = Math.max(enWidth, ctx.measureText(term.pt).width) + 20;
+  ctx.fillStyle = COLORS.dayPill;
+  roundedBox(10, 10, width, 40, 10);
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.font = `600 14px ${FONT}`;
+  ctx.fillStyle = COLORS.text;
+  ctx.fillText(term.en, 10 + width / 2, 23);
+  ctx.font = `12px ${FONT}`;
+  ctx.fillStyle = COLORS.translation;
+  ctx.fillText(term.pt, 10 + width / 2, 39);
+  ctx.textBaseline = "alphabetic";
 }
 
 // ---------- One picture of the game ----------
@@ -976,6 +1253,7 @@ function draw(now: number): void {
   ctx.drawImage(mapImage, -camera.x, -camera.y, mapImage.width * PIXEL, mapImage.height * PIXEL);
   drawClickMark(now);
   drawSparkles(now);
+  drawPuffsAndRipples(now);
 
   // Students, pets, NPCs and things, back to front: whoever is
   // lower on the screen is drawn last, so they appear in front.
@@ -994,12 +1272,15 @@ function draw(now: number): void {
       things.push({ y: petY, draw: () => drawPet(player.pet, pet.facing, pet.motion, now) });
     }
   }
-  for (const npc of npcs) things.push({ y: npc.y, draw: () => drawNpc(npc) });
+  for (const npc of npcs) things.push({ y: npc.y, draw: () => drawNpc(npc, now) });
   // A bed is drawn just before whoever is on its row (a sleeper covers it).
-  for (const thing of mapObjects) things.push({ y: thing.y - (thing.kind === "bed" ? 0.01 : 0), draw: () => drawObject(thing) });
+  for (const thing of mapObjects) things.push({ y: thing.y - (thing.kind === "bed" ? 0.01 : 0), draw: () => drawObject(thing, now) });
   things.sort((a, b) => a.y - b.y).forEach((thing) => thing.draw());
-  drawFloatingThings(now);
-  drawEveningLight();
+  const hour = hourNow(new Date(), location.search);
+  const light = daylightAt(hour);
+  updateAmbience(light, now);
+  drawFloatingThings(now, light);
+  drawDaylight(now, light);
   drawVignette();
 
   // Names on top of everything; yours last, so it is never hidden.
@@ -1020,6 +1301,9 @@ function draw(now: number): void {
   // Speech balloons on top of everything, so you can always read them.
   drawAllBalloons(now);
 
+  // The part of the day (morning, night...), top-left.
+  drawDayPart(hour);
+
   // Your own sleep points under the map (only rebuilt when the number changes).
   const self = selfId ? players.get(selfId) : undefined;
   const shownSleep = self ? `: ${self.sleep} / ${self.maxSleep}` : "";
@@ -1036,6 +1320,8 @@ function draw(now: number): void {
     lastXpText = shownXp;
     if (self) showTerm(xpText, TERMS.xp, shownXp);
     else xpText.replaceChildren();
+    if (self && shouldBounce(lastXp, self.xp)) bump(xpText);
+    lastXp = self?.xp;
   }
   // And your gold.
   const shownGold = self ? `: ${self.gold}` : "";
@@ -1043,10 +1329,22 @@ function draw(now: number): void {
     lastGoldText = shownGold;
     if (self) showTerm(goldText, TERMS.gold, shownGold);
     else goldText.replaceChildren();
+    if (self && shouldBounce(lastGold, self.gold)) bump(goldText);
+    lastGold = self?.gold;
   }
 }
 let lastXpText = "";
 let lastGoldText = "";
+let lastXp: number | undefined;
+let lastGold: number | undefined;
+
+// A little happy bounce (see "bump" in index.html). Taking the class away
+// and adding it again starts the bounce over.
+function bump(element: HTMLElement): void {
+  element.classList.remove("bump");
+  void element.offsetWidth; // let the browser notice it was taken away
+  element.classList.add("bump");
+}
 
 // ---------- Walking: hold a key to keep walking ----------
 
@@ -1102,7 +1400,7 @@ const BODY_PARTS: { part: BodyPart; term: Term }[] = [
   { part: "boots", term: TERMS.boots },
 ];
 
-// A canvas showing a 16 x 16 sprite (CSS makes it bigger, staying sharp).
+// A copy of a character or pet picture for the panels (CSS makes it bigger, staying sharp).
 function spriteCanvas(sprite: HTMLCanvasElement): HTMLCanvasElement {
   const picture = document.createElement("canvas");
   picture.width = sprite.width;
@@ -1357,7 +1655,9 @@ shopPanel.addEventListener("click", (event) => {
 //
 // Three views on one sheet of paper:
 //   the trail   every unit's lessons on a winding path (click one to start it)
-//   a lesson    a progress bar, a word, 4 answers to pick from (or keys 1-4)
+//   a lesson    a progress bar and a question: a word with 4 answers, a
+//               sentence with a gap and its answers (keys 1-4 pick), or a
+//               sentence to build from word tiles (keys 1-9 tap, Enter checks)
 //   the end     your stars and XP
 // Every click only ASKS the server: it starts the lesson (if you stand next
 // to the board and the lesson is open) and checks every answer.
@@ -1365,6 +1665,8 @@ shopPanel.addEventListener("click", (event) => {
 let question: LessonQuestion | null = null; // the question on screen
 let answered: LessonAnswer | null = null; // the server's answer to it, until Continue
 let chosen: number | null = null; // the option we picked, while the server checks it
+let picked: number[] = []; // building a sentence: the tiles tapped so far, in order
+let checking = false; // building a sentence: we sent it, the server is checking it
 let openTrailWhenNear = false; // we clicked the board from far away and are walking there
 let greetWhenNear: Npc | null = null; // we clicked an NPC from far away: say hi when close
 let lastHi: LastHi | null = null; // the last automatic "hi", so a double click sends one
@@ -1380,15 +1682,31 @@ function showView(view: HTMLElement): void {
   for (const other of [trailView, lessonView, finishView, tiredView]) other.hidden = other !== view;
 }
 
+// What the trail shows besides the lessons: the Daily Review and test mode.
+function trailOptions(self: Player): TrailOptions {
+  return { daily: daily ?? undefined, review: self.review, openAll };
+}
+
+// The icon on a Daily Review level: practice, a story, or the final challenge.
+const DAILY_ICONS = { practice: "✎", story: "📖", challenge: "🏆" } as const;
+
 // The trail: a banner for every unit, and one round button per lesson, on a
-// dotted winding path.
+// dotted winding path. The Daily Review comes at the end.
 function renderTrail(): void {
   const self = selfId ? players.get(selfId) : undefined;
   if (!trail || !self) return;
   showTerm(trailTitle, TERMS.englishLessons);
-  showTerm(trailXp, TERMS.xp, `: ${self.xp}`);
+  // The XP, and the minutes of double XP left after the final challenge.
+  const minutes = boostMinutesLeft(self.review?.boostUntil ?? 0, Date.now());
+  const boost = minutes > 0 ? boostTerm(minutes) : null;
+  const xpLine = boost ? { en: `${TERMS.xp.en}: ${self.xp} · ${boost.en}`, pt: `${TERMS.xp.pt} · ${boost.pt}` } : { en: `${TERMS.xp.en}: ${self.xp}`, pt: TERMS.xp.pt };
+  showTerm(trailXp, xpLine);
+  trailTest.hidden = !openAll;
+  if (openAll) showTerm(trailTest, TERMS.testMode);
+  trailDaily.hidden = !daily;
+  showTerm(trailDaily, TERMS.dailyReview, " ↓");
 
-  const { spots, banners, height } = trailLayout(trail, self.lessons);
+  const { spots, banners, sections, height } = trailLayout(trail, self.lessons, trailOptions(self));
   trailBox.style.width = `${TRAIL_WIDTH}px`;
   trailBox.style.height = `${height}px`;
   const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
@@ -1402,6 +1720,20 @@ function renderTrail(): void {
   });
 
   const parts: Element[] = [svg];
+  // A sign for every section: its level (A1, A2...) and its name.
+  for (const section of sections) {
+    const element = document.createElement("div");
+    element.className = `trail-section${section.locked ? " locked" : ""}${section.daily ? " daily" : ""}`;
+    if (section.daily) element.id = "trail-daily-sign";
+    element.style.top = `${section.y}px`;
+    const level = document.createElement("div");
+    level.className = "trail-level";
+    level.textContent = section.level;
+    const name = document.createElement("div");
+    showTerm(name, section.name);
+    element.append(level, name);
+    parts.push(element);
+  }
   for (const banner of banners) {
     const element = document.createElement("div");
     element.className = banner.locked ? "trail-unit locked" : "trail-unit";
@@ -1416,10 +1748,14 @@ function renderTrail(): void {
     node.dataset.lesson = spot.lesson.id;
     node.style.left = `${spot.x}px`;
     node.style.top = `${spot.y}px`;
-    node.textContent = spot.state === "locked" ? "🔒" : String(spot.number);
+    node.textContent = spot.state === "locked" ? "🔒" : spot.daily ? DAILY_ICONS[spot.daily] : String(spot.number);
     node.disabled = spot.state === "locked";
     node.title = `${spot.lesson.name.en} · ${spot.lesson.name.pt}`;
-    node.addEventListener("click", () => socket.emit("lessonStart", spot.lesson.id));
+    // A lesson, or a level of the Daily Review. The server checks it is open.
+    const level = dailyLevel(spot.lesson.id);
+    node.addEventListener("click", () =>
+      level === undefined ? socket.emit("lessonStart", spot.lesson.id) : socket.emit("dailyStart", level),
+    );
 
     const label = document.createElement("div");
     label.className = `trail-label ${spot.state}`;
@@ -1443,7 +1779,7 @@ function renderTrail(): void {
 function scrollToNextLesson(): void {
   const self = selfId ? players.get(selfId) : undefined;
   if (!trail || !self) return;
-  const spot = spotToShow(trailLayout(trail, self.lessons).spots);
+  const spot = spotToShow(trailLayout(trail, self.lessons, trailOptions(self)).spots);
   const node = spot ? trailBox.querySelector(`[data-lesson="${spot.lesson.id}"]`) : null;
   node?.scrollIntoView({ block: "center" });
 }
@@ -1485,56 +1821,150 @@ function wordBox(element: HTMLElement, word: string, translation?: string): void
 }
 
 // Draw the lesson view: the question, and after answering, the result.
+// After answering, every word and sentence shows its translation below it.
 function renderLesson(): void {
   if (!question) return;
+  const q = question;
   const result = answered;
-  const other = question.show === "pt" ? "en" : "pt";
-  lessonProgress.style.width = `${progressPercent(result ? result.done : question.done, question.total)}%`;
-  lessonStars.textContent = starRow(result ? result.stars : question.stars);
-  showTerm(lessonInstruction, instruction(question.show));
-  wordBox(lessonPrompt, question.prompt, result ? result.word[other] : undefined);
-
-  lessonOptions.replaceChildren(
-    ...question.options.map((option, i) => {
-      const button = document.createElement("button");
-      button.type = "button";
-      button.className = "option";
-      const key = document.createElement("span");
-      key.className = "key";
-      key.textContent = String(i + 1);
-      const box = document.createElement("div");
-      wordBox(box, option, result ? result.options[i][question!.show] : undefined);
-      button.append(key, box);
-      button.disabled = chosen !== null || result !== null;
-      if (chosen === i) button.classList.add("chosen");
-      if (result) {
-        if (i === result.answer) button.classList.add("right");
-        else if (i === chosen) button.classList.add("wrong");
-        else button.classList.add("faded");
-      }
-      button.addEventListener("click", () => pickOption(i));
-      return button;
+  lessonProgress.style.width = `${progressPercent(result ? result.done : q.done, q.total)}%`;
+  lessonStars.textContent = starRow(result ? result.stars : q.stars);
+  showTerm(lessonInstruction, instruction(q.kind, q.show));
+  if (q.kind === "pick") {
+    const other = q.show === "pt" ? "en" : "pt";
+    wordBox(lessonPrompt, q.prompt, result ? result.solution[other] : undefined);
+  } else if (q.kind === "gap") {
+    // The sentence with its gap and its Portuguese; after answering, the whole sentence.
+    wordBox(lessonPrompt, result ? result.solution.en : q.prompt, q.hint);
+  } else if (q.kind === "read" || q.kind === "question") {
+    // A story's title, or a question about it, with the Portuguese below.
+    wordBox(lessonPrompt, q.prompt, q.hint);
+  } else {
+    // The Portuguese to write in English; after answering, the English with the Portuguese below.
+    if (result) wordBox(lessonPrompt, result.solution.en, result.solution.pt);
+    else wordBox(lessonPrompt, q.prompt);
+  }
+  lessonPrompt.classList.toggle("sentence", q.kind !== "pick");
+  // A story: every line in English, with its Portuguese below.
+  const lines = q.kind === "read" ? (q.lines ?? []) : [];
+  lessonStory.hidden = lines.length === 0;
+  lessonStory.replaceChildren(
+    ...lines.map((line) => {
+      const element = document.createElement("div");
+      showTerm(element, line);
+      return element;
     }),
   );
 
+  const building = q.kind === "build";
+  lessonOptions.hidden = building;
+  lessonBuild.hidden = !building;
+  lessonCheck.hidden = !building || result !== null;
+  lessonContinue.hidden = building && result === null;
+  // A story has one button: "I read it". Then its questions come.
+  const reading = q.kind === "read";
+  lessonOptions.classList.toggle("single", reading);
+  if (reading) lessonContinue.hidden = true;
+  if (building) renderTiles();
+  else if (reading) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "option";
+    const box = document.createElement("div");
+    wordBox(box, TERMS.iReadIt.en, TERMS.iReadIt.pt);
+    button.append(box);
+    button.disabled = chosen !== null;
+    button.addEventListener("click", () => pickOption(0));
+    lessonOptions.replaceChildren(button);
+  } else {
+    lessonOptions.replaceChildren(
+      ...q.options.map((option, i) => {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "option";
+        const key = document.createElement("span");
+        key.className = "key";
+        key.textContent = String(i + 1);
+        const box = document.createElement("div");
+        // After answering, each option shows its translation.
+        const translation = result && q.kind === "pick" ? result.options[i][q.show] : result && q.kind === "question" ? result.options[i]?.pt : undefined;
+        wordBox(box, option, translation);
+        button.append(key, box);
+        button.disabled = chosen !== null || result !== null;
+        if (chosen === i) button.classList.add("chosen");
+        if (result) {
+          if (i === result.answer) button.classList.add("right");
+          else if (i === chosen) button.classList.add("wrong");
+          else button.classList.add("faded");
+        }
+        button.addEventListener("click", () => pickOption(i));
+        return button;
+      }),
+    );
+  }
+
   lessonFeedback.className = result ? (result.correct ? "right" : "wrong") : "";
-  if (result) showTerm(lessonFeedback, answerFeedback(result.correct, question.options[result.answer]));
+  const rightText = result && q.kind === "pick" ? q.options[result.answer] : result?.solution.en;
+  if (result) showTerm(lessonFeedback, answerFeedback(result.correct, rightText ?? ""));
   else lessonFeedback.replaceChildren();
   lessonContinue.disabled = !result;
   if (result) lessonContinue.focus();
+}
+
+// Building a sentence: your sentence on the line, and the word tiles below.
+// A tile you used leaves an empty place in the bank, so nothing jumps.
+function renderTiles(): void {
+  if (!question) return;
+  const q = question;
+  const locked = answered !== null || checking;
+  const tile = (i: number, onLine: boolean): HTMLButtonElement => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "tile";
+    button.textContent = q.options[i];
+    button.disabled = locked;
+    if (!onLine && picked.includes(i)) button.classList.add("used");
+    if (!onLine && i < 9) button.dataset.key = String(i + 1); // its key on the keyboard
+    button.addEventListener("click", () => tapTile(i));
+    return button;
+  };
+  lessonLine.replaceChildren(...picked.map((i) => tile(i, true)));
+  lessonLine.className = answered ? (answered.correct ? "right" : "wrong") : "";
+  lessonLine.setAttribute("aria-label", builtText(q.options, picked));
+  lessonTiles.replaceChildren(...q.options.map((_, i) => tile(i, false)));
+  lessonCheck.disabled = picked.length === 0 || locked;
+}
+
+// Tap a tile: from the bank onto your sentence, or from your sentence back.
+function tapTile(i: number): void {
+  if (!question || question.kind !== "build" || answered || checking) return;
+  if (i < 0 || i >= question.options.length) return;
+  picked = toggleTile(picked, i);
+  renderLesson();
+}
+
+// Send your sentence to the server to check.
+function checkSentence(): void {
+  if (!question || question.kind !== "build" || answered || checking || picked.length === 0) return;
+  checking = true;
+  socket.emit("lessonAnswer", picked);
+  renderLesson();
 }
 
 function showQuestion(next: LessonQuestion): void {
   question = next;
   answered = null;
   chosen = null;
+  picked = [];
+  checking = false;
   showView(lessonView);
   renderLesson();
 }
 
 // Ask the server if this option is right.
 function pickOption(i: number): void {
-  if (!question || chosen !== null || answered || i < 0 || i >= question.options.length) return;
+  if (!question || question.kind === "build" || chosen !== null || answered) return;
+  const count = question.kind === "read" ? 1 : question.options.length; // a story: only "I read it"
+  if (i < 0 || i >= count) return;
   chosen = i;
   socket.emit("lessonAnswer", i);
   renderLesson();
@@ -1562,6 +1992,8 @@ function continueLesson(): void {
     showTerm(finishBest, TERMS.bestStars, `: ${starRow(result.finished.best)}`);
     const { xp, gold } = result.finished;
     showTerm(finishXp, { en: `+${xp} XP · +${gold} gold`, pt: `+${xp} de experiência · +${gold} de ouro` });
+    finishBoost.hidden = !result.finished.boost;
+    if (result.finished.boost) showTerm(finishBoost, TERMS.boostWon);
     showView(finishView);
     finishContinue.focus();
   }
@@ -1577,8 +2009,11 @@ function backToTrail(): void {
 }
 
 trailClose.addEventListener("click", closeLessonPanel);
+// Jump down to the Daily Review sign.
+trailDaily.addEventListener("click", () => document.getElementById("trail-daily-sign")?.scrollIntoView({ block: "start", behavior: "smooth" }));
 lessonQuit.addEventListener("click", closeLessonPanel);
 lessonContinue.addEventListener("click", continueLesson);
+lessonCheck.addEventListener("click", checkSentence);
 finishContinue.addEventListener("click", backToTrail);
 tiredBack.addEventListener("click", closeLessonPanel);
 lessonPanel.addEventListener("click", (event) => {
@@ -1673,6 +2108,7 @@ function stopSong(): void {
   sheet = null;
   timingMarks = null;
   music.setHushed(false);
+  sounds.setHushed(false);
 }
 
 function stopSound(): void {
@@ -1697,6 +2133,7 @@ function beginSong(data: SongSheet): void {
   waitingToHear = null;
   songPhase = "loading";
   music.setHushed(true);
+  sounds.setHushed(true);
   showSongView(songView);
   renderSong();
 
@@ -1814,6 +2251,7 @@ function endSong(): void {
   const total = sheet ? sheet.lines.reduce((sum, line) => sum + gapsIn(line), 0) : 0;
   sheet = null;
   music.setHushed(false);
+  sounds.setHushed(false);
   if (!finished) {
     openListenPanel();
     return;
@@ -1949,12 +2387,21 @@ songNow.addEventListener("keydown", (event) => {
 // The song everyone hears (the server sends which one and which second, in "init").
 // Browsers only allow sound after a key press or click, so it starts then.
 const music = new MusicPlayer();
-window.addEventListener("keydown", () => music.start());
-window.addEventListener("pointerdown", () => music.start());
+// The sounds around you: birds, crickets, pages and footsteps (see ambience.ts).
+const sounds = new SoundEngine();
+window.addEventListener("keydown", () => {
+  music.start();
+  sounds.start();
+});
+window.addEventListener("pointerdown", () => {
+  music.start();
+  sounds.start();
+});
 
-// The Sound button turns the music (and later the sounds) off and back on.
+// The Sound button turns the music and all the sounds off and back on.
 musicButton.addEventListener("click", () => {
   const on = music.toggleMuted();
+  sounds.setOn(on);
   musicButton.setAttribute("aria-pressed", String(on));
   musicButton.blur(); // so the walking keys move you again
 });
@@ -2095,8 +2542,16 @@ function updatePet(before: Player | undefined, player: Player, now: number): voi
 function rememberPlayer(player: Player): void {
   const now = performance.now();
   const before = players.get(player.id);
+  const oldMotion = motions.get(player.id);
   players.set(player.id, player);
-  motions.set(player.id, moveTo(motions.get(player.id), player.x, player.y, now));
+  motions.set(player.id, moveTo(oldMotion, player.x, player.y, now));
+  // A step: dust puffs up at the first one, and the pond ripples beside it.
+  if (before && !player.asleep && (before.x !== player.x || before.y !== player.y)) {
+    if (player.id === selfId) sounds.footstep(surfaceOf(map?.[player.y]?.[player.x], roomKindAt(player.x, player.y)));
+    if (gentleness.dustPuffs && startsWalking(oldMotion, now)) puffs.push({ x: before.x + 0.5, y: before.y + 13 / 16, at: now });
+    const pond = waterNextTo(player, (x, y) => map?.[y]?.[x] === WATER);
+    if (pond && ripples.length < 30) ripples.push({ ...pond, at: now });
+  }
   updatePet(before, player, now);
   if (player.id === selfId && !outfitPanel.hidden) renderOutfitPanel();
   if (player.id === selfId && !questsPanel.hidden) renderQuestsPanel();
@@ -2129,6 +2584,8 @@ socket.on("init", (data: InitData) => {
   const height = data.map.length;
   mapImage = mapPicture(width, height, view);
   windowsWithLight = litWindows(view, width, height);
+  lights = lightsOf(view, width, height);
+  darkMap = makeDarkMap(view, width, height);
   water = waterTiles(view, width, height);
   const gardenPlace = data.places.find((p) => p.kind === "garden");
   garden = gardenPlace ? gardenPlace.area : null;
@@ -2142,6 +2599,8 @@ socket.on("init", (data: InitData) => {
     }),
   );
   trail = data.lessons;
+  daily = data.daily;
+  openAll = data.openAll;
   places = data.places;
   outfits = data.outfits;
   colorList = data.colors;
@@ -2187,6 +2646,11 @@ socket.on("lessonQuestion", (next: LessonQuestion) => {
 // The server checked our answer.
 socket.on("lessonAnswer", (result: LessonAnswer) => {
   if (!question) return;
+  // A story was read: go straight to its first question (nothing to check).
+  if (question.kind === "read" && result.next) {
+    showQuestion(result.next);
+    return;
+  }
   const starsBefore = question.stars;
   answered = result;
   renderLesson();
@@ -2233,6 +2697,8 @@ socket.on("disconnect", () => {
   mapObjects = [];
   lessonBoards = [];
   trail = null;
+  daily = null;
+  openAll = false;
   openTrailWhenNear = false;
   greetWhenNear = null;
   lastHi = null;
@@ -2245,7 +2711,11 @@ socket.on("disconnect", () => {
   pets.clear();
   balloons.clear();
   windowsWithLight = [];
+  lights = [];
+  darkMap = null;
   water = [];
+  puffs = [];
+  ripples = [];
   garden = null;
   clickMark = null;
   held.clear();
@@ -2499,10 +2969,25 @@ window.addEventListener("keydown", (event) => {
     return;
   }
 
-  // In a lesson: keys 1 to 4 pick an answer, Enter continues.
+  // In a lesson: keys 1 to 9 pick an answer (or tap a word tile), Backspace
+  // takes the last word back, Enter checks the sentence or continues.
   if (!lessonPanel.hidden) {
-    if (!lessonView.hidden && /^[1-9]$/.test(event.key)) pickOption(Number(event.key) - 1);
-    if (event.key === "Enter" && !lessonView.hidden && answered) {
+    const building = !lessonView.hidden && question?.kind === "build";
+    if (!lessonView.hidden && /^[1-9]$/.test(event.key)) {
+      if (building) tapTile(Number(event.key) - 1);
+      else pickOption(Number(event.key) - 1);
+    }
+    if (building && event.key === "Backspace" && picked.length > 0) {
+      event.preventDefault();
+      tapTile(picked[picked.length - 1]);
+    }
+    if (event.key === "Enter" && building && !answered) {
+      event.preventDefault();
+      checkSentence();
+    } else if (event.key === "Enter" && !lessonView.hidden && question?.kind === "read" && !answered) {
+      event.preventDefault();
+      pickOption(0); // "I read it"
+    } else if (event.key === "Enter" && !lessonView.hidden && answered) {
       event.preventDefault();
       continueLesson();
     } else if (event.key === "Enter" && !finishView.hidden) {

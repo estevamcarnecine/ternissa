@@ -3,7 +3,8 @@ import { Game, isDirection, type GameOptions } from "./game";
 import { BED, JUKEBOX, LESSON_BOARD, type TileMap } from "./map";
 import { findNpc, type NpcInfo } from "./npcs";
 import { FULL_SLEEP_MS, MISTAKE_COST } from "./sleep";
-import { LESSON_XP } from "./lessons";
+import { LESSONS, LESSON_XP, exerciseKey, rightAnswer } from "./lessons";
+import { BOOST_MS, DAILY_PLAN } from "./review";
 import { SONG_XP, findSong, splitLine } from "./songs";
 import type { Position } from "./movement";
 import { MIN_STEP_GAP_MS, STEP_MS } from "./movement";
@@ -62,6 +63,7 @@ describe("joining", () => {
       owned: [],
       addon: "none",
       songs: {},
+      review: { day: "", stars: [], weak: [], boostUntil: 0 },
     });
   });
 
@@ -114,6 +116,7 @@ describe("coming back with a save", () => {
     owned: ["glasses"],
     addon: "glasses",
     songs: { "good-morning-sun": 2 },
+    review: { day: "2026-12-20", stars: [3], weak: [], boostUntil: 0 },
   };
 
   it("brings back the name, looks, place, sleep points, quests, XP, lesson stars, gold and bought items, looking down", () => {
@@ -872,16 +875,18 @@ function classroomGame() {
 }
 
 // Answer the question being asked now: right, or wrong.
-function answer(game: Game, id: string, right: boolean) {
+function answer(game: Game, id: string, right: boolean, now = 0) {
   const exercise = game.getLessonRun(id)!.queue[0];
-  return game.answerLesson(id, right ? exercise.answer : (exercise.answer + 1) % exercise.options.length);
+  if (exercise.kind === "build") return game.answerLesson(id, right ? rightAnswer(exercise) : [0], now);
+  if (exercise.kind === "read") return game.answerLesson(id, 0, now);
+  return game.answerLesson(id, right ? exercise.answer : (exercise.answer + 1) % exercise.options.length, now);
 }
 
 // Answer every question right (after `wrong` wrong answers) until the lesson ends.
-function finishLesson(game: Game, id: string, wrong = 0) {
-  for (let i = 0; i < wrong; i++) answer(game, id, false);
+function finishLesson(game: Game, id: string, wrong = 0, now = 0) {
+  for (let i = 0; i < wrong; i++) answer(game, id, false, now);
   for (let i = 0; i < 100; i++) {
-    const result = answer(game, id, true)!;
+    const result = answer(game, id, true, now)!;
     if (result.answer.finished) return result;
   }
   throw new Error("the lesson never ended");
@@ -908,7 +913,7 @@ describe("lessons", () => {
   it("refuses a locked lesson, a lesson that does not exist, and unknown players", () => {
     const game = classroomGame();
     game.addPlayer("a");
-    expect(game.startLesson("a", "people")).toBeUndefined();
+    expect(game.startLesson("a", "polite")).toBeUndefined();
     expect(game.startLesson("a", "dragons")).toBeUndefined();
     expect(game.startLesson("a", 3)).toBeUndefined();
     expect(game.startLesson("nobody", "greetings")).toBeUndefined();
@@ -917,7 +922,7 @@ describe("lessons", () => {
   it("opens a lesson whose lesson before was finished (from the save)", () => {
     const game = classroomGame();
     game.addPlayer("a", { lessons: { greetings: 1 } });
-    expect(game.startLesson("a", "people")?.lessonId).toBe("people");
+    expect(game.startLesson("a", "polite")?.lessonId).toBe("polite");
   });
 
   it("says if an answer was right, with both languages, and asks the next question", () => {
@@ -926,7 +931,7 @@ describe("lessons", () => {
     game.startLesson("a", "greetings");
     const result = answer(game, "a", true)!;
     expect(result.answer).toMatchObject({ correct: true, done: 1, total: 7 });
-    expect(result.answer.word).toEqual({ en: expect.any(String), pt: expect.any(String) });
+    expect(result.answer.solution).toEqual({ en: expect.any(String), pt: expect.any(String) });
     expect(result.answer.options).toHaveLength(4);
     expect(result.answer.next).toMatchObject({ lessonId: "greetings", show: "en", done: 1 });
     expect(result.answer.finished).toBeUndefined();
@@ -937,12 +942,23 @@ describe("lessons", () => {
     const game = classroomGame();
     game.addPlayer("a");
     game.startLesson("a", "greetings");
-    const word = game.getLessonRun("a")!.queue[0].word;
+    const first = game.getLessonRun("a")!.queue[0];
     const result = answer(game, "a", false)!;
     expect(result.answer).toMatchObject({ correct: false, done: 0 });
     const queue = game.getLessonRun("a")!.queue;
     expect(queue).toHaveLength(7);
-    expect(queue[6].word).toEqual(word);
+    expect(queue[6]).toMatchObject({ kind: "pick", word: first.kind === "pick" ? first.word : undefined });
+  });
+
+  it("checks sentences built from tiles, and ignores a list of tiles that is not possible", () => {
+    const game = classroomGame();
+    game.addPlayer("a", { lessons: { greetings: 1 } });
+    game.startLesson("a", "polite");
+    while (game.getLessonRun("a")!.queue[0].kind !== "build") answer(game, "a", true);
+    for (const bad of [[], [0, 0], [99], 0]) expect(game.answerLesson("a", bad)).toBeUndefined();
+    const result = finishLesson(game, "a");
+    expect(result.answer.finished).toMatchObject({ stars: 3 });
+    expect(result.player?.lessons.polite).toBe(3);
   });
 
   it("ignores answers that are not an option, and answers outside a lesson", () => {
@@ -963,7 +979,7 @@ describe("lessons", () => {
     expect(result.answer.next).toBeUndefined();
     expect(result.player).toMatchObject({ xp: LESSON_XP, gold: 15, lessons: { greetings: 3 }, sleep: 100 });
     expect(game.getLessonRun("a")).toBeUndefined();
-    expect(game.startLesson("a", "people")).toBeDefined();
+    expect(game.startLesson("a", "polite")).toBeDefined();
   });
 
   it("gives fewer stars for mistakes, and keeps the best stars when played again", () => {
@@ -1042,6 +1058,91 @@ describe("lessons", () => {
     game.startLesson("b", "greetings");
     game.removePlayer("b");
     expect(game.getLessonRun("b")).toBeUndefined();
+  });
+});
+
+// ---------- The Daily Review ----------
+
+const NOON = new Date(2026, 11, 21, 12).getTime();
+const LAST_LESSON = LESSONS[LESSONS.length - 1].id;
+
+function reviewGame(openAll = false) {
+  return new Game({ map: classroom, start: { x: 1, y: 1 }, random: alwaysFirst, npcs: [], now: 0, openAll });
+}
+
+describe("the Daily Review", () => {
+  it("stays closed until the last lesson of the course is finished", () => {
+    const game = reviewGame();
+    game.addPlayer("a");
+    expect(game.startDaily("a", 0, NOON)).toBeUndefined();
+    game.addPlayer("b", { lessons: { [LAST_LESSON]: 1 } });
+    expect(game.startDaily("b", 0, NOON)).toMatchObject({ lessonId: "daily:0", done: 0 });
+  });
+
+  it("opens every lesson and the Daily Review in test mode", () => {
+    const game = reviewGame(true);
+    expect(game.openAll).toBe(true);
+    game.addPlayer("a");
+    expect(game.startLesson("a", LAST_LESSON)?.lessonId).toBe(LAST_LESSON);
+    game.quitLesson("a");
+    expect(game.startDaily("a", 0, NOON)?.lessonId).toBe("daily:0");
+  });
+
+  it("refuses levels that are not open yet, and anything that is not a level", () => {
+    const game = reviewGame(true);
+    game.addPlayer("a");
+    expect(game.startDaily("a", 1, NOON)).toBeUndefined();
+    expect(game.startDaily("a", 6, NOON)).toBeUndefined();
+    expect(game.startDaily("a", "0", NOON)).toBeUndefined();
+    expect(game.startDaily("nobody", 0, NOON)).toBeUndefined();
+  });
+
+  it("needs the student next to the lesson board", () => {
+    const game = reviewGame(true);
+    game.addPlayer("a", { x: 4, y: 3 });
+    expect(game.startDaily("a", 0, NOON)).toBeUndefined();
+  });
+
+  it("pays like a lesson, keeps today's stars and opens the next level", () => {
+    const game = reviewGame(true);
+    game.addPlayer("a");
+    game.startDaily("a", 0, NOON);
+    const result = finishLesson(game, "a", 0, NOON);
+    expect(result.answer.finished).toMatchObject({ stars: 3, best: 3, xp: LESSON_XP });
+    expect(game.getPlayer("a")?.review).toMatchObject({ day: "2026-12-21", stars: [3] });
+    expect(game.getPlayer("a")?.lessons).toEqual({});
+    expect(game.startDaily("a", 1, NOON)?.kind).toBe("read");
+  });
+
+  it("remembers exercises answered wrong, and forgets them when practiced right", () => {
+    const game = reviewGame(true);
+    game.addPlayer("a");
+    game.startLesson("a", "greetings");
+    const key = exerciseKey(game.getLessonRun("a")!.queue[0])!;
+    answer(game, "a", false);
+    expect(game.getPlayer("a")?.review.weak).toEqual([key]);
+    game.quitLesson("a");
+    game.startDaily("a", 0, NOON);
+    expect(exerciseKey(game.getLessonRun("a")!.queue[0])).toBe(key);
+    answer(game, "a", true, NOON);
+    expect(game.getPlayer("a")?.review.weak).toEqual([]);
+  });
+
+  it("gives double XP for 15 minutes after the final challenge", () => {
+    const game = reviewGame(true);
+    game.addPlayer("a");
+    for (let level = 0; level < DAILY_PLAN.length; level++) {
+      game.startDaily("a", level, NOON);
+      const result = finishLesson(game, "a", 0, NOON);
+      if (level === DAILY_PLAN.length - 1) expect(result.answer.finished?.boost).toBe(BOOST_MS);
+      else expect(result.answer.finished?.boost).toBeUndefined();
+    }
+    expect(game.getPlayer("a")?.review.boostUntil).toBe(NOON + BOOST_MS);
+
+    game.startLesson("a", "greetings");
+    expect(finishLesson(game, "a", 0, NOON + 1000).answer.finished?.xp).toBe(LESSON_XP * 2);
+    game.startLesson("a", "greetings");
+    expect(finishLesson(game, "a", 0, NOON + BOOST_MS).answer.finished?.xp).toBe(LESSON_XP);
   });
 });
 

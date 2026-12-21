@@ -6,23 +6,18 @@
 // have a top and a front. The light comes from the top-left, so every
 // shadow falls down and to the right.
 //
-//   wall     seen from above (a stone top) or, where you can see its front,
-//            a stone top plus a brick face; outside walls have windows
-//   grass    three greens, little tufts and a few flowers
-//   path     packed dirt with pebbles and a soft, uneven edge
-//   floor    wooden planks (classrooms, library, cafeteria, dormitory)
+//   wall     a stone top with rounded, outlined edges; where you can see its
+//            front, a lit ledge over rounded bricks; outside walls have windows
+//   grass    three greens, little 3D tufts, clover bushes and a few flowers
+//   path     packed dirt with rounded stones and a soft, uneven edge
+//   floor    wooden planks, checkered tiles, carpet or the dance floor
 //   hall     big cream stone tiles (hallway and Entrance Hall)
-//   wall     stone blocks with a lit top and a dark base
 //   board    a green chalkboard hanging on the wall, with chalk writing
-//   desk     a small school desk with a sheet of paper
-//   shelf    the floor under a tall bookshelf (the shelf is a sprite, see shelfPixel)
-//   table    a cafeteria table with a plate or a cup
-//   bed      a bed with a pillow and a blue blanket
-//   water    the garden pond, with ripples and a stone rim
+//   water    the garden pond, with ripples, lily pads and a rim of round stones
 //   flowers  a raised flower bed with a wooden border
-//   fence    wooden posts and rails that join their neighbors
-//   tree     grass with a shadow (the tree itself is a sprite, see tileData.ts)
-//   jukebox  the floor under the old disco machine (the machine is a sprite, see jukeboxPixel)
+//   desk, table, bed, shelf, fence, tree, the lesson board and the disco
+//            machine: only the ground under them, with a soft shadow; the
+//            things themselves are 3D pictures drawn on top (see objects.ts)
 // Pure functions only, so tests can check them without a browser.
 
 import { darken, lighten } from "./spriteData";
@@ -212,38 +207,67 @@ export interface Room {
 
 // ---------- One function per kind of tile ----------
 
+// A small 3D flower head seen from above: the petals toward the light (up
+// and left) are brighter, the others darker, and the center is gold.
+// Returns undefined when (px, py) is not part of the flower.
+function flowerHead(px: number, py: number, fx: number, fy: number, petal: string): string | undefined {
+  if (px === fx && py === fy) return ART.flowerCenter;
+  if (px === fx && py === fy - 1) return lighten(petal, 1.1); // up
+  if (px === fx - 1 && py === fy) return lighten(petal, 1.05); // left
+  if (px === fx + 1 && py === fy) return darken(petal, 0.88); // right
+  if (px === fx && py === fy + 1) return darken(petal, 0.8); // down
+  return undefined;
+}
+
+// Grass: little 3D tufts and round clover clumps, lit from the top-left
+// with small shadows, meadow flowers, and speckles of lighter and darker green.
+export const CLOVER = {
+  lit: lighten(ART.grass, 1.14),
+  middle: darken(ART.grass, 0.9),
+  shade: darken(ART.grass, 0.74),
+  outline: darken(ART.grass, 0.56),
+  shadow: darken(ART.grass, 0.82),
+};
+
 function grassColor(tx: number, ty: number, px: number, py: number): string {
-  // Little tufts: three blades, on about half of the tiles.
+  // A round clover clump on some tiles: a little leafy mound.
+  if (hash(tx, ty, 120) < 0.12) {
+    const cx = 5 + Math.floor(hash(tx, ty, 121) * 6);
+    const cy = 5 + Math.floor(hash(tx, ty, 122) * 6);
+    const dx = (px - cx) / 3.8;
+    const dy = (py - cy) / 2.8;
+    const d = dx * dx + dy * dy;
+    if (d <= 1) {
+      if (d > 0.7) return CLOVER.outline;
+      const facing = -dx * 0.6 - dy * 0.8; // how much this spot faces the light (top-left)
+      if (facing > 0.3) return CLOVER.lit;
+      return facing > -0.25 ? CLOVER.middle : CLOVER.shade;
+    }
+    // Its shadow on the grass, down and to the right.
+    const sx = (px - cx - 1) / 3.9;
+    const sy = (py - cy - 2) / 1.8;
+    if (sx * sx + sy * sy <= 1) return CLOVER.shadow;
+  }
+  // Little tufts: three blades, on about half of the tiles. The left blade
+  // is in the light, the right one in shadow, and they cast a tiny shadow.
   const tuft = hash(tx, ty, 1);
   if (tuft < 0.55) {
     const ux = 2 + Math.floor(hash(tx, ty, 2) * 9);
     const uy = 4 + Math.floor(hash(tx, ty, 3) * 9);
-    const blades = [
-      [ux, uy],
-      [ux, uy + 1],
-      [ux + 2, uy - 1],
-      [ux + 2, uy],
-      [ux + 2, uy + 1],
-      [ux + 4, uy],
-      [ux + 4, uy + 1],
-    ];
-    const tips = [
-      [ux, uy - 1],
-      [ux + 2, uy - 2],
-      [ux + 4, uy - 1],
-    ];
-    if (blades.some(([bx, by]) => bx === px && by === py)) return ART.tuft;
-    if (tuft < 0.25 && tips.some(([bx, by]) => bx === px && by === py)) return ART.grassLight; // taller grass
+    const blade = (bx: number, top: number) => px === bx && py >= top && py <= uy + 1;
+    if (blade(ux, uy - (tuft < 0.25 ? 1 : 0))) return ART.grassLight;
+    if (blade(ux + 2, uy - (tuft < 0.25 ? 2 : 1))) return ART.tuft;
+    if (blade(ux + 4, uy - (tuft < 0.25 ? 1 : 0))) return darken(ART.tuft, 0.8);
+    if (py === uy + 2 && px >= ux + 1 && px <= ux + 5) return darken(ART.grass, 0.86); // the tuft's shadow
   }
-  // A small flower on some tiles.
-  const flower = hash(tx, ty, 4);
-  if (flower > 0.78) {
+  // A small flower on some tiles, with its tiny shadow.
+  if (hash(tx, ty, 4) > 0.78) {
     const fx = 3 + Math.floor(hash(tx, ty, 5) * 10);
     const fy = 3 + Math.floor(hash(tx, ty, 6) * 10);
-    if (px === fx && py === fy) return ART.flowerCenter;
-    if (Math.abs(px - fx) + Math.abs(py - fy) === 1) {
-      return ART.flowerPetals[Math.floor(hash(tx, ty, 7) * ART.flowerPetals.length)];
-    }
+    const petal = ART.flowerPetals[Math.floor(hash(tx, ty, 7) * ART.flowerPetals.length)];
+    const head = flowerHead(px, py, fx, fy, petal);
+    if (head) return head;
+    if ((px === fx + 1 && py === fy + 1) || (px === fx + 2 && py === fy)) return darken(ART.grass, 0.8);
   }
   // Speckles of lighter and darker green.
   const speckle = hash(tx * TILE_PIXELS + px, ty * TILE_PIXELS + py, 8);
@@ -272,18 +296,38 @@ function pathColor(view: MapView, tx: number, ty: number, px: number, py: number
   const litEdge = (px === 14 && open(1, 0)) || (py === 14 && open(0, 1));
   if (litEdge) return ART.dirtLight;
 
-  // One or two pebbles, with a light top.
+  // One or two rounded stones: outlined, lit on the top-left, with a small
+  // shadow down and to the right.
   for (let i = 0; i < 2; i++) {
     if (hash(tx, ty, 10 + i) < 0.5) continue;
-    const sx = 3 + Math.floor(hash(tx, ty, 12 + i) * 9);
-    const sy = 3 + Math.floor(hash(tx, ty, 14 + i) * 9);
-    if (py === sy && (px === sx || px === sx + 1)) return ART.pebbleLight;
-    if (py === sy + 1 && (px === sx || px === sx + 1)) return ART.pebble;
+    const stone = roundStone(px, py, 3.5 + Math.floor(hash(tx, ty, 12 + i) * 9), 3.5 + Math.floor(hash(tx, ty, 14 + i) * 9), 2.4 + hash(tx, ty, 17 + i) * 1);
+    if (stone) return stone;
   }
   const speckle = hash(tx * TILE_PIXELS + px, ty * TILE_PIXELS + py, 16);
   if (speckle < 0.1) return ART.dirtDark;
   if (speckle < 0.18) return ART.dirtLight;
   return ART.dirt;
+}
+
+// A small round stone seen from above, centered on (cx, cy), `r` pixels
+// wide: a dark outline, lit on the top-left, darker on the bottom-right,
+// and its shadow on the dirt. Undefined where the stone is not.
+export const STONE = { lit: "#ece2cf", middle: "#d2c4aa", shade: "#ad9c80", outline: "#86735a" };
+
+export function roundStone(px: number, py: number, cx: number, cy: number, r: number): string | undefined {
+  const dx = (px - cx) / r;
+  const dy = (py - cy) / (r * 0.7);
+  const d = dx * dx + dy * dy;
+  if (d <= 1) {
+    if (d > 0.72) return STONE.outline;
+    const facing = -dx * 0.6 - dy * 0.8;
+    if (facing > 0.35) return STONE.lit;
+    return facing > -0.3 ? STONE.middle : STONE.shade;
+  }
+  const sx = (px - cx - 1) / r;
+  const sy = (py - cy - 1) / (r * 0.7);
+  if (sx * sx + sy * sy <= 1) return darken(ART.dirt, 0.84);
+  return undefined;
 }
 
 function plankColor(plank: string, light: string, seam: string, tx: number, ty: number, px: number, py: number): string {
@@ -377,6 +421,12 @@ export function showsWallFace(view: MapView, tx: number, ty: number): boolean {
 }
 
 const OUTDOOR = [GRASS, PATH, FLOWERS, TREE];
+
+// Is this tile out in the open air (the garden), not inside a building?
+export function isOutdoorTile(kind: number | undefined): boolean {
+  return kind !== undefined && (OUTDOOR.includes(kind) || kind === WATER || kind === FENCE);
+}
+
 // Windows: on every third tile of a wall face that looks outside (the front
 // of the building), or into a room from the top edge of the map.
 export function hasWindow(view: MapView, tx: number, ty: number): boolean {
@@ -387,66 +437,110 @@ export function hasWindow(view: MapView, tx: number, ty: number): boolean {
   return (looksOutside || roomAtTheTop) && tx % 3 === 1;
 }
 
-// The top of a wall seen from above: smooth stone, outlined where it ends.
+// Light on a pixel: above 1 brighter, below 1 darker (1: the color itself).
+function lit(color: string, amount: number): string {
+  if (amount === 1) return color;
+  return amount > 1 ? lighten(color, amount) : darken(color, amount);
+}
+
+// The top of a wall seen from above: a stone slab with rounded edges, like
+// the 3D things. A dark outline where the wall ends; just inside it, the
+// edges facing the light (left and back) are brighter and the edges facing
+// away (right) darker. Where the face starts, the front edge catches the light.
 function wallTopColor(view: MapView, tx: number, ty: number, px: number, py: number, rows: number): string {
   const wall = (dx: number, dy: number) => isWallKind(view.tileAt(tx + dx, ty + dy));
-  if (!wall(-1, 0) && px === 0) return ART.wallTopEdge;
-  if (!wall(1, 0) && px === 15) return ART.wallTopEdge;
-  if (!wall(0, -1) && py === 0) return ART.wallTopLight; // the lit back edge
-  if (!wall(-1, 0) && px === 1) return ART.wallTopLight; // the lit left edge
-  if (py === rows - 1 && rows < 16) return ART.wallTopEdge; // where the top meets the face
+  const openLeft = !wall(-1, 0);
+  const openRight = !wall(1, 0);
+  const openBack = !wall(0, -1);
+  const front = rows < 16; // the brick face starts below this top
+  if ((openLeft && px === 0) || (openRight && px === 15) || (openBack && py === 0)) return ART.wallTopEdge;
+  // Inside corners: the outline turns the corner where only the diagonal is open.
+  if (px === 0 && py === 0 && !wall(-1, -1)) return ART.wallTopEdge;
+  if (px === 15 && py === 0 && !wall(1, -1)) return ART.wallTopEdge;
+  if (front && py === rows - 1) return lit(ART.wallTop, 1.1); // the rounded front edge, in the light
+
   const block = (Math.floor(px / 8) + ty) % 2 === 0 && py % 8 === 7;
   const stone = block || hash(tx * TILE_PIXELS + px, ty * TILE_PIXELS + py, 36) < 0.06 ? ART.wallTopJoint : ART.wallTop;
-  // A rounded top: where the wall ends on the right, its last pixels turn
-  // away from the light and get darker.
-  if (!wall(1, 0) && px >= 12) return darken(stone, WALL_BEVEL[px - 12]);
-  return stone;
+  let amount = 1;
+  if (openLeft && px <= 2) amount *= WALL_LIT_EDGE[px - 1] ?? 1;
+  if (openBack && py <= 2) amount *= WALL_LIT_EDGE[py - 1] ?? 1;
+  if (openRight && px >= 12) amount *= WALL_BEVEL[px - 12];
+  if (front && py === rows - 2) amount *= 1.04;
+  return lit(stone, amount);
 }
 
 const FACE_TOP = 5; // pixels of wall top above the brick face
-export const WALL_BEVEL = [0.96, 0.9, 0.84]; // the right end of a wall top, darker toward the edge
+export const WALL_BEVEL = [0.95, 0.88, 0.8]; // the right end of a wall top, darker toward the edge
+export const WALL_LIT_EDGE = [1.15, 1.07]; // the left and back ends of a wall top, in the light
+
+// Under the top: a stone ledge that sticks out (row FACE_TOP), its dark
+// underside, then the bricks, and the dark foot of the wall.
+const LEDGE_SHADOW = FACE_TOP + 1;
+export const BRICKS_TOP = FACE_TOP + 2;
 
 function wallColor(view: MapView, tx: number, ty: number, px: number, py: number): string {
   if (!showsWallFace(view, tx, ty)) return wallTopColor(view, tx, ty, px, py, 16);
   if (py < FACE_TOP) return wallTopColor(view, tx, ty, px, py, FACE_TOP);
+  if (py === FACE_TOP) return px % 8 === 7 ? ART.wallTopJoint : lit(ART.wallTopLight, 1.04); // the ledge, in the light
+  if (py === LEDGE_SHADOW) return darken(ART.brickDark, 0.7); // under the ledge
   if (py === 15) return ART.wallBase; // the dark foot of the wall
   if (hasWindow(view, tx, ty)) {
     const window = windowColor(px, py);
     if (window) return window;
+    if (windowColor(px - 1, py - 1)) return darken(brickColor(tx, ty, px, py), 0.72); // the window's shadow
   }
   const decor = wallDecor(view, tx, ty);
   if (decor) {
     const color = decorColor(decor, tx, ty, px, py);
     if (color) return color;
+    // Things on the wall stick out a little: a small shadow down and right.
+    if (decorColor(decor, tx, ty, px - 1, py - 1)) return darken(brickColor(tx, ty, px, py), 0.7);
     if (decor === "lamp" && Math.hypot(px - 7.5, py - 8) < 6) return lighten(brickColor(tx, ty, px, py), 1.12); // its glow
   }
   return brickColor(tx, ty, px, py);
 }
 
+// Bricks: 8 wide, 3 tall, every other row shifted half a brick. Each brick
+// is rounded like a little 3D block: its top and left edges catch the light,
+// its right edge is in shadow, and the mortar between bricks sits deeper.
+// Each brick has its own slightly different color, and the wall gets a bit
+// darker toward its foot.
 function brickColor(tx: number, ty: number, px: number, py: number): string {
-  // Bricks: 8 wide, 3 tall, every other row shifted half a brick.
-  // A soft shadow right under the top, so the face looks set back.
-  if (py === FACE_TOP) return ART.brickDark;
-  const row = Math.floor((py - FACE_TOP) / 3);
+  const y = py - BRICKS_TOP;
+  if (y < 0) return ART.brickDark;
+  const row = Math.floor(y / 3);
   const shift = (ty + row) % 2 === 0 ? 0 : 4;
-  if ((py - FACE_TOP) % 3 === 2 || (px + shift) % 8 === 7) return ART.brickDark;
-  if ((py - FACE_TOP) % 3 === 0) return ART.brickLight;
-  return hash(tx * TILE_PIXELS + px, ty * TILE_PIXELS + py, 19) < 0.1 ? ART.brickDark : ART.brick;
+  const bx = (px + shift) % 8; // the pixel inside its brick, 0 to 7
+  const by = y % 3; // the row inside its brick, 0 to 2
+  if (by === 2 || bx === 7) return darken(ART.brickDark, 0.85); // the mortar, set deeper
+  const brick = Math.floor((px + shift) / 8);
+  let amount = 0.95 + hash(tx * 2 + brick, ty * 8 + row, 19) * 0.1; // each brick a little different
+  if (by === 0) amount *= 1.1; // the lit top edge
+  if (bx === 0) amount *= 1.04; // the lit left edge
+  if (bx === 6) amount *= 0.9; // the right edge, in shadow
+  if (py === BRICKS_TOP) amount *= 0.85; // the ledge's soft shadow
+  if (py >= 13) amount *= 0.92; // darker toward the foot
+  return lit(ART.brick, amount);
 }
 
-// A small window with a wooden frame, a cross in the middle and a shine.
-function windowColor(px: number, py: number): string | undefined {
+// A small window set into the wall: a wooden frame (lit on its top and
+// left, darker on its bottom and right), glass that is darker just inside
+// the frame (the frame's shadow) and brighter at the top (the sky), a cross
+// in the middle, a shine, a sill, and curtains on both sides.
+export function windowColor(px: number, py: number): string | undefined {
   // Curtains on both sides, tied back in the middle.
-  if ((px === 2 || px === 3 || px === 12 || px === 13) && py >= 6 && py <= 14) {
+  if ((px === 2 || px === 3 || px === 12 || px === 13) && py >= 7 && py <= 14) {
     if (py === 10) return ART.curtainDark; // the tie
     return px === 3 || px === 12 ? ART.curtainDark : ART.curtain;
   }
-  if (px < 4 || px > 11 || py < 6 || py > 14) return undefined;
-  if (py === 14) return ART.windowSill;
-  if (px === 4 || px === 11 || py === 6 || py === 13) return ART.windowFrame;
-  if (px === 7 || px === 8 || py === 9) return ART.windowFrame; // the cross
-  if (px - 5 === py - 7 || px - 9 === py - 10) return ART.glassLight; // the shine
-  return ART.glass;
+  if (px < 4 || px > 11 || py < 7 || py > 14) return undefined;
+  if (py === 14) return px === 4 ? lighten(ART.windowSill, 1.1) : ART.windowSill;
+  if (py === 7 || px === 4) return lighten(ART.windowFrame, 1.3); // the frame's lit sides
+  if (py === 13 || px === 11) return darken(ART.windowFrame, 0.8); // the frame's dark sides
+  if (px === 7 || px === 8 || py === 10) return ART.windowFrame; // the cross
+  if (py === 8 || px === 5) return darken(ART.glass, 0.72); // the frame's shadow on the glass
+  if (px - 6 === py - 9 || px - 9 === py - 11) return ART.glassLight; // the shine
+  return py <= 9 ? lighten(ART.glass, 1.08) : ART.glass;
 }
 
 // ---------- Things on the walls ----------
@@ -476,7 +570,8 @@ export function wallDecor(view: MapView, tx: number, ty: number): WallDecor | un
   }
 }
 
-function decorColor(decor: WallDecor, tx: number, ty: number, px: number, py: number): string | undefined {
+function decorColor(decor: WallDecor, tx: number, ty: number, px: number, rawPy: number): string | undefined {
+  const py = rawPy - 1; // everything hangs one pixel lower, under the ledge
   switch (decor) {
     case "picture": {
       // A little landscape in a gold frame: a sky, a hill and a sun.
@@ -526,19 +621,23 @@ function boardColor(view: MapView, tx: number, ty: number, px: number, py: numbe
   const board = (dx: number) => view.tileAt(tx + dx, ty) === BOARD;
   const left = board(-1);
   const right = board(1);
-  const inFrame = py >= 6 && py <= 14 && (left || px >= 1) && (right || px <= 14);
-  if (!inFrame) return wallColor(view, tx, ty, px, py);
+  const inFrame = py >= 7 && py <= 14 && (left || px >= 1) && (right || px <= 14);
+  if (!inFrame) {
+    // The board sticks out of the wall: a shadow to the right of its end.
+    if (!right && px === 15 && py >= 8 && py <= 14) return darken(wallColor(view, tx, ty, px, py), 0.7);
+    return wallColor(view, tx, ty, px, py);
+  }
   if (py === 14) return ART.woodLight; // the chalk tray
-  const edge = py === 6 || py === 13 || (!left && px === 1) || (!right && px === 14);
-  if (edge) return ART.wood;
+  if (py === 7 || (!left && px === 1)) return lighten(ART.wood, 1.2); // the frame, lit on its top and left
+  if (py === 13 || (!right && px === 14)) return darken(ART.wood, 0.8); // and darker on its bottom and right
   // Chalk writing: short lines at different lengths on two rows.
-  for (const [row, salt] of [[8, 21], [11, 22]] as const) {
+  for (const [row, salt] of [[9, 21], [11, 22]] as const) {
     if (py !== row) continue;
     const startAt = 2 + Math.floor(hash(tx, ty, salt) * 4);
     const length = 4 + Math.floor(hash(tx, ty, salt + 10) * 7);
     if (px >= startAt && px < startAt + length) return ART.chalk;
   }
-  if (py === 7) return ART.chalkboardDark; // the frame's shadow on the board
+  if (py === 8) return ART.chalkboardDark; // the frame's shadow on the board
   return hash(tx * TILE_PIXELS + px, ty * TILE_PIXELS + py, 23) < 0.08 ? ART.chalkboardDark : ART.chalkboard;
 }
 
@@ -583,7 +682,7 @@ function furnitureGroundColor(view: MapView, tx: number, ty: number, px: number,
 }
 
 // The floor under a tall bookshelf, with its shadow. The shelf itself is a
-// sprite drawn in front of the characters (see shelfPixel).
+// 3D picture drawn in front of the characters (see objects.ts).
 function shelfGroundColor(view: MapView, tx: number, ty: number, px: number, py: number): string {
   const floor = floorColor(view, tx, ty, px, py);
   return shadowed(floor, inside(px, py, 3, 15, 13, 15) || px === 15);
@@ -591,11 +690,22 @@ function shelfGroundColor(view: MapView, tx: number, ty: number, px: number, py:
 
 function waterColor(view: MapView, tx: number, ty: number, px: number, py: number): string {
   const water = (dx: number, dy: number) => view.tileAt(tx + dx, ty + dy) === WATER;
-  // A stone rim where the pond meets the ground: lit on its top, dark on its front.
+  // A rim of rounded stones where the pond meets the ground: each stone 4
+  // pixels long with a dark joint, lit on the sides facing the light (top
+  // and left), darker on the others, and the front of the rim in shadow.
   if (py === 15 && !water(0, 1)) return darken(ART.waterRim, 0.75);
-  if ((px === 0 && !water(-1, 0)) || (px === 15 && !water(1, 0)) || (py === 0 && !water(0, -1)) || (py === 14 && !water(0, 1))) {
-    return ART.waterRim;
+  const rimTop = py === 0 && !water(0, -1);
+  const rimLeft = px === 0 && !water(-1, 0);
+  const rimRight = px === 15 && !water(1, 0);
+  const rimBottom = py === 14 && !water(0, 1);
+  if (rimTop || rimLeft || rimRight || rimBottom) {
+    const along = rimTop || rimBottom ? px : py;
+    if (along % 4 === 3) return darken(ART.waterRim, 0.8); // the joint between two stones
+    if (rimTop || rimLeft) return lighten(ART.waterRim, 1.08);
+    return rimRight ? darken(ART.waterRim, 0.9) : ART.waterRim;
   }
+  // The far edge of the water catches the light: a soft bright band.
+  if (!water(0, 1) && py === 13) return lighten(ART.water, 1.12);
   // The pond is lower than the grass: the rim's shadow falls on the water
   // at the top and on the left, where the light comes from.
   const shadeTop = !water(0, -1) && py <= 3;
@@ -637,11 +747,10 @@ function flowersColor(view: MapView, tx: number, ty: number, px: number, py: num
   const fx = cellX * 4 + 1 + Math.floor(hash(tx * 4 + cellX, ty * 4 + cellY, 32) * 2);
   const fy = cellY * 4 + 1 + Math.floor(hash(tx * 4 + cellX, ty * 4 + cellY, 33) * 2);
   const petals = ART.flowerPetals.concat(["#e45b4f", "#f6cf4f"]);
-  if (px === fx && py === fy) return ART.flowerCenter;
-  if (Math.abs(px - fx) + Math.abs(py - fy) === 1) {
-    return petals[Math.floor(hash(tx * 4 + cellX, ty * 4 + cellY, 34) * petals.length)];
-  }
+  const head = flowerHead(px, py, fx, fy, petals[Math.floor(hash(tx * 4 + cellX, ty * 4 + cellY, 34) * petals.length)]);
+  if (head) return head;
   if ((px === fx && py === fy + 2) || (px === fx + 1 && py === fy + 2)) return ART.leaf;
+  if (px === fx + 2 && py === fy + 1) return ART.soilDark; // the flower's shadow on the soil
   if (!bed(0, -1) && py === 1) return ART.soilDark; // the border's shadow on the soil
   if (!bed(-1, 0) && px === 1) return ART.soilDark;
   return hash(tx * TILE_PIXELS + px, ty * TILE_PIXELS + py, 35) < 0.15 ? ART.soilDark : ART.soil;
@@ -649,70 +758,12 @@ function flowersColor(view: MapView, tx: number, ty: number, px: number, py: num
 
 // ---------- The tall bookshelf ----------
 
-export const SHELF_WIDTH = 16;
-export const SHELF_HEIGHT = 24; // 8 pixels taller than its tile, like the trees
-
-// The color of pixel (px, py) of a bookshelf sprite, or undefined where it
-// is see-through. `variant` picks which books it holds (0, 1, 2 or 3).
-// The sprite's bottom row sits on the bottom of the shelf's tile.
-export function shelfPixel(variant: number, px: number, py: number): string | undefined {
-  if (px < 1 || px > 14 || py < 1 || py > 21) return undefined;
-  if (py <= 3) return py === 1 ? ART.shelfTopLight : ART.shelfTop; // the top, seen from above
-  if (px === 1) return ART.shelfBoard; // the lit left side
-  if (px === 14 || px === 13) return px === 14 ? darken(ART.shelfWood, 0.8) : ART.shelfWood; // the side in shadow
-  if (py >= 20) return ART.shelfWood; // the plinth at the bottom
-  if (py === 4 || py === 9 || py === 14 || py === 19) return ART.shelfBoard; // the shelves
-  // Books 2 pixels wide, each in its own color and height.
-  const shelf = py < 9 ? 0 : py < 14 ? 1 : 2;
-  const book = Math.floor((px - 2) / 2);
-  const seed = hash(variant * 8 + book, shelf, 24);
-  if (seed < 0.12) return ART.shelfBack; // a gap between books
-  const top = shelf * 5 + 5 + Math.floor(hash(variant * 8 + book, shelf, 25) * 2);
-  if (py < top) return ART.shelfBack;
-  const color = ART.books[Math.floor(seed * ART.books.length)];
-  return (px - 2) % 2 === 1 ? darken(color, 0.8) : color; // a darker spine edge
-}
-
 // Which books a shelf on this tile holds.
 export function shelfVariant(tx: number, ty: number): number {
   return Math.floor(hash(tx, ty, 37) * 4);
 }
 
 // ---------- The lesson board ----------
-
-export const EASEL_WIDTH = 16;
-export const EASEL_HEIGHT = 24; // taller than its tile, like the bookshelves
-
-// The color of pixel (px, py) of the lesson board: a small green chalkboard
-// on a wooden easel, with a gold star and some chalk writing on it.
-// Undefined where it is see-through. The bottom row sits on the tile's bottom.
-export function easelPixel(px: number, py: number): string | undefined {
-  // The board in its wooden frame.
-  if (px >= 2 && px <= 13 && py >= 1 && py <= 12) {
-    if (py === 1) return ART.woodLight; // the lit top of the frame
-    if (px === 13 || py === 12) return ART.woodDark; // the frame's shadow side
-    if (px === 2) return ART.wood;
-    if (py === 2 || px === 3) return ART.chalkboardDark; // the frame's shadow on the board
-    const star = (py === 3 && (px === 7 || px === 8)) || (py === 4 && px >= 5 && px <= 10) || (py === 5 && px >= 6 && px <= 9) || (py === 6 && (px === 6 || px === 9));
-    if (star) return ART.sun;
-    if (py === 8 && px >= 4 && px <= 11 && px !== 7) return ART.chalk; // two chalk words
-    if (py === 10 && px >= 4 && px <= 9 && px !== 6) return ART.chalk;
-    return ART.chalkboard;
-  }
-  // The chalk tray, with a stick of chalk on it.
-  if (py === 13 && px >= 1 && px <= 14) return px >= 4 && px <= 5 ? ART.chalk : ART.woodLight;
-  if (py === 14 && px >= 1 && px <= 14) return ART.woodDark;
-  // Three legs: two in front, spreading out, and one behind in the middle.
-  if (py >= 15 && py <= 22) {
-    const spread = py >= 19 ? 1 : 0;
-    if (px === 3 - spread) return ART.woodLight;
-    if (px === 4 - spread) return ART.wood;
-    if (px === 11 + spread) return ART.wood;
-    if (px === 12 + spread) return ART.woodDark;
-    if ((px === 7 || px === 8) && py <= 20) return darken(ART.woodDark, 0.75);
-  }
-  return undefined;
-}
 
 // The floor under the easel, with the easel's shadow (light from the top-left).
 function easelGroundColor(view: MapView, tx: number, ty: number, px: number, py: number): string {
@@ -743,53 +794,8 @@ export function danceFloorColor(tx: number, ty: number, px: number, py: number):
   return (sx + sy) % 2 === 0 ? DANCE.dark : DANCE.light;
 }
 
-export const JUKEBOX_WIDTH = 16;
-export const JUKEBOX_HEIGHT = 24; // taller than its tile, like the easel
-
-// The old disco machine: a round wooden top with a ring of colored lights,
-// a glass window with a record inside, a speaker grille, and a dark base.
+// The colors of the ring of lights on the disco machine (see objects.ts).
 export const JUKEBOX_LIGHTS = ["#ff6f9c", "#ffd166", "#5ee0c1", "#6fa8ff"];
-const JUKEBOX_ART = {
-  glass: "#2a2440",
-  glassShine: "#4a4370",
-  record: "#16131f",
-  label: "#e0524a",
-  grille: "#5a3a22",
-  grilleLight: "#e0b04a",
-  base: "#3a2618",
-};
-
-export function jukeboxPixel(px: number, py: number): string | undefined {
-  if (px < 1 || px > 14 || py > 22) return undefined;
-  // The round top: an arch that is narrower the higher it goes.
-  if (py < 7) {
-    const dx = (px - 7.5) / 6.5;
-    const dy = (py - 7) / 6.5;
-    const d = dx * dx + dy * dy;
-    if (d > 1) return undefined;
-    if (d > 0.62) return JUKEBOX_LIGHTS[Math.floor((px + py) / 3) % JUKEBOX_LIGHTS.length]; // the ring of lights
-    return px < 6 ? ART.woodLight : ART.wood;
-  }
-  // The sides: lit on the left, in shadow on the right (light from the top-left).
-  if (px === 1) return ART.woodLight;
-  if (px === 14) return ART.woodDark;
-  // The glass window with a record inside.
-  if (py >= 7 && py <= 12 && px >= 4 && px <= 11) {
-    const rx = px - 7.5;
-    const ry = py - 9.5;
-    if (rx * rx + ry * ry <= 1.3) return JUKEBOX_ART.label;
-    if (rx * rx + ry * ry <= 6.5) return JUKEBOX_ART.record;
-    if (py === 7 || px === 4) return JUKEBOX_ART.glassShine;
-    return JUKEBOX_ART.glass;
-  }
-  // Two buttons under the window.
-  if (py === 13 && (px === 5 || px === 10)) return JUKEBOX_LIGHTS[px === 5 ? 0 : 2];
-  // The speaker grille.
-  if (py >= 15 && py <= 19 && px >= 3 && px <= 12) return px % 2 === 0 ? JUKEBOX_ART.grilleLight : JUKEBOX_ART.grille;
-  // The dark base.
-  if (py >= 21) return JUKEBOX_ART.base;
-  return ART.wood;
-}
 
 // The floor under the disco machine, with its shadow (light from the top-left).
 function jukeboxGroundColor(view: MapView, tx: number, ty: number, px: number, py: number): string {
@@ -815,8 +821,7 @@ function treeGroundColor(tx: number, ty: number, px: number, py: number): string
 // The map picture uses it on top of tileColor.
 export function outdoorLight(view: MapView, tx: number, ty: number, px: number, py: number): number {
   const kind = view.tileAt(tx, ty);
-  const outside = kind !== undefined && (OUTDOOR.includes(kind) || kind === WATER || kind === FENCE);
-  return outside ? groundLight(tx * TILE_PIXELS + px, ty * TILE_PIXELS + py) : 1;
+  return isOutdoorTile(kind) ? groundLight(tx * TILE_PIXELS + px, ty * TILE_PIXELS + py) : 1;
 }
 
 // The color of pixel (px, py) inside tile (tx, ty).

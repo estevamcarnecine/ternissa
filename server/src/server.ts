@@ -22,7 +22,7 @@
 //   "lessonQuestion" to one player: the first question of the lesson they started
 //                  (the prompt and the options, never which one is right)
 //   "lessonAnswer" to one player: if their answer was right, the right option, every
-//                  word in English and Portuguese, then the next question or the stars
+//                  word or sentence in English and Portuguese, then the next question or the stars
 //   "song"         to one player: the song they started, its lines with blanks (never
 //                  the missing words), translations, times, and the first line to answer
 //   "songLine"     to one player: which words were right, the right words, the next
@@ -46,7 +46,9 @@
 //   "addon"        from a player: the id of the add-on they picked, or "none"
 //   "buy"          from a player: the id of a shop item
 //   "lessonStart"  from a player: the id of a lesson (they must stand next to the board)
-//   "lessonAnswer" from a player: the number of the option they picked (0 to 3)
+//   "lessonAnswer" from a player: the number of the option they picked, or the
+//                  numbers of the word tiles they tapped, in order (to build a sentence)
+//   "dailyStart"   from a player: a level of the Daily Review (0 to 5), next to the board
 //   "lessonQuit"   from a player: they closed the lesson before the end
 //   "songStart"    from a player: the id of a song (they must stand next to the disco machine)
 //   "songLine"     from a player: { line, words } the words typed for the line asked now
@@ -68,6 +70,7 @@ import { PETS } from "./pets";
 import { MUSIC, musicPosition } from "./music";
 import { questList } from "./quests";
 import { lessonTrail } from "./lessons";
+import { dailyInfo } from "./review";
 import { songList } from "./songs";
 import { ADDONS } from "./addons";
 import { SHOP_ITEMS } from "./shop";
@@ -199,6 +202,8 @@ export function attachGame(io: Server, game: Game, store: PlayerStore): () => vo
       npcs: game.getNpcs(),
       quests: questList(),
       lessons: lessonTrail(),
+      daily: dailyInfo(Date.now()), // today's Daily Review levels
+      openAll: game.openAll, // test mode: every lesson and the Daily Review are open
       songs: songList(),
       addons: ADDONS,
       shop: SHOP_ITEMS,
@@ -273,10 +278,18 @@ export function attachGame(io: Server, game: Game, store: PlayerStore): () => vo
 
     // The client picked an option. The server says if it was right.
     socket.on("lessonAnswer", (choice: unknown) => {
-      const result = game.answerLesson(socket.id, choice);
+      const result = game.answerLesson(socket.id, choice, Date.now());
       if (!result) return;
       socket.emit("lessonAnswer", result.answer);
       if (result.player) io.emit("player", result.player); // their sleep points, or XP, stars and gold changed
+    });
+
+    // The client asks to start a level of the Daily Review (0 to 5). The server
+    // checks it is open today; then it works like a lesson.
+    socket.on("dailyStart", (level: unknown) => {
+      const question = game.startDaily(socket.id, level, Date.now());
+      if (question) socket.emit("lessonQuestion", question);
+      else if (game.isTooTired(socket.id)) socket.emit("chat", TOO_TIRED_NOTE);
     });
 
     socket.on("lessonQuit", () => game.quitLesson(socket.id));
@@ -291,7 +304,7 @@ export function attachGame(io: Server, game: Game, store: PlayerStore): () => vo
 
     // The client typed the words of a line. The server says which were right.
     socket.on("songLine", (input: unknown) => {
-      const result = game.answerSongLine(socket.id, input);
+      const result = game.answerSongLine(socket.id, input, Date.now());
       if (!result) return;
       socket.emit("songLine", result.answer);
       if (result.player) io.emit("player", result.player); // their sleep points, or XP, gold and song stars changed

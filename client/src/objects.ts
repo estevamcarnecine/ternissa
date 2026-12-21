@@ -10,7 +10,7 @@
 import { darken, lighten } from "./spriteData";
 import { PITCH, type Shape, type Vec3, type View } from "./model3d";
 import { ART, BED, DESK, FENCE, hash, JUKEBOX, JUKEBOX_LIGHTS, LESSON_BOARD, SHELF, shelfVariant, TABLE, TREE } from "./tileArt";
-import { EYES } from "./models";
+import { closeEyes } from "./models";
 
 const ball = (center: Vec3, radius: number, color: string): Shape => ({ kind: "ellipsoid", center, radii: [radius, radius, radius], color });
 const blob = (center: Vec3, radii: Vec3, color: string, clip?: Shape["clip"]): Shape => ({ kind: "ellipsoid", center, radii, color, clip });
@@ -216,12 +216,6 @@ export function moved(shape: Shape, offset: Vec3): Shape {
   }));
   if (shape.kind === "capsule") return { ...shape, clip, a: add(shape.a), b: add(shape.b) };
   return { ...shape, clip, center: add(shape.center) };
-}
-
-// Asleep, the eyes are closed: thin lines instead of round eyes.
-function closeEyes(shape: Shape): Shape {
-  if (shape.kind !== "ellipsoid" || shape.color !== EYES) return shape;
-  return { ...shape, radii: [shape.radii[0] * 1.2, shape.radii[1] * 0.3, shape.radii[2]] };
 }
 
 // Where the head goes: sunk into the pillow, looking at you.

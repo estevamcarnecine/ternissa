@@ -13,6 +13,8 @@ import { openPlayerStore, type PlayerStore } from "./database";
 import { isPlayerKey, newPlayerKey } from "./saved";
 import { findNpc } from "./npcs";
 import { FULL_SLEEP_MS } from "./sleep";
+import { LESSONS, type LessonStars } from "./lessons";
+import { dayKey } from "./review";
 
 let io: Server;
 let url: string;
@@ -86,10 +88,18 @@ interface Init {
   account: string | null;
   npcs: { id: string; name: { en: string; pt: string }; x: number; y: number }[];
   quests: { id: string; name: { en: string; pt: string }; todos: unknown[] }[];
-  lessons: { units: { name: { en: string; pt: string }; lessons: { id: string; name: { en: string; pt: string } }[] }[] };
+  lessons: {
+    sections: {
+      name: { en: string; pt: string };
+      level: string;
+      units: { name: { en: string; pt: string }; lessons: { id: string; name: { en: string; pt: string } }[] }[];
+    }[];
+  };
   addons: { id: string; name: { en: string; pt: string } }[];
   shop: { id: string; kind: string; name: { en: string; pt: string }; price: number }[];
   songs: { id: string; title: { en: string; pt: string }; level: { en: string; pt: string }; gaps: number }[];
+  daily: { day: string; levels: { kind: string; name: { en: string; pt: string } }[] };
+  openAll: boolean;
   players: Player[];
 }
 
@@ -522,7 +532,7 @@ interface ChatLine {
 
 describe("lessons", () => {
   // A saved student standing right next to the lesson board in Classroom 2.
-  function studentAtTheBoard(): ClientSocket {
+  function studentAtTheBoard(lessons: LessonStars = {}): ClientSocket {
     const key = newPlayerKey();
     store.save(
       key,
@@ -537,10 +547,11 @@ describe("lessons", () => {
         sleep: 100,
         quests: {},
         xp: 0,
-        lessons: {},
+        lessons,
         gold: 0,
         owned: [],
         songs: {},
+        review: { day: "", stars: [], weak: [], boostUntil: 0 },
       },
       Date.now(),
     );
@@ -550,9 +561,10 @@ describe("lessons", () => {
   it("sends the lesson trail, in English and Portuguese, but not the words", async () => {
     const a = newClient();
     const init = await waitFor<Init>(a, "init");
-    expect(init.lessons.units).toHaveLength(3);
-    expect(init.lessons.units[0].name).toEqual({ en: "Unit 1: Hello!", pt: "Unidade 1: Olá!" });
-    expect(init.lessons.units[0].lessons.map((l) => l.id)).toEqual(["greetings", "people", "classroom", "numbers", "colors"]);
+    const section = init.lessons.sections[0];
+    expect(section).toMatchObject({ name: { en: "Section 1: First steps", pt: "Seção 1: Primeiros passos" }, level: "A1" });
+    expect(section.units[0].name).toEqual({ en: "Unit 1: Hello!", pt: "Unidade 1: Olá!" });
+    expect(section.units[0].lessons[0].id).toBe("greetings");
     expect(JSON.stringify(init.lessons)).not.toContain("goodbye");
   });
 
@@ -562,7 +574,7 @@ describe("lessons", () => {
     const asked = waitFor<Record<string, unknown>>(a, "lessonQuestion");
     a.emit("lessonStart", "greetings");
     const question = await asked;
-    expect(question).toMatchObject({ lessonId: "greetings", show: "pt", done: 0, total: 7 });
+    expect(question).toMatchObject({ lessonId: "greetings", kind: "pick", show: "pt", done: 0, total: 7 });
     expect(question.options).toHaveLength(4);
     expect(question).not.toHaveProperty("answer");
 
@@ -573,6 +585,23 @@ describe("lessons", () => {
     expect(result.options).toHaveLength(4);
     expect(result.next).toMatchObject({ lessonId: "greetings" });
     expect(result.next).not.toHaveProperty("answer");
+  });
+
+  it("sends today's Daily Review levels, and says the game is not in test mode", async () => {
+    const a = newClient();
+    const init = await waitFor<Init>(a, "init");
+    expect(init.openAll).toBe(false);
+    expect(init.daily.day).toBe(dayKey(Date.now()));
+    expect(init.daily.levels.map((l) => l.kind)).toEqual(["practice", "story", "practice", "story", "practice", "challenge"]);
+    expect(init.daily.levels[5].name).toEqual({ en: "Final challenge", pt: "Desafio final" });
+  });
+
+  it("starts a Daily Review level for a student who finished the course", async () => {
+    const a = studentAtTheBoard({ [LESSONS[LESSONS.length - 1].id]: 2 });
+    await waitFor<Init>(a, "init");
+    const asked = waitFor<Record<string, unknown>>(a, "lessonQuestion");
+    a.emit("dailyStart", 0);
+    expect(await asked).toMatchObject({ lessonId: "daily:0", done: 0, total: 8 });
   });
 });
 
@@ -597,6 +626,7 @@ describe("the Listening Room", () => {
         gold: 0,
         owned: [],
         songs: {},
+        review: { day: "", stars: [], weak: [], boostUntil: 0 },
       },
       Date.now(),
     );
@@ -678,6 +708,7 @@ describe("sleep and energy", () => {
         gold: 0,
         owned: [],
         songs: {},
+        review: { day: "", stars: [], weak: [], boostUntil: 0 },
       },
       Date.now(),
     );
@@ -779,6 +810,7 @@ describe("the shop", () => {
         gold: 30,
         owned: [],
         songs: {},
+        review: { day: "", stars: [], weak: [], boostUntil: 0 },
       },
       Date.now(),
     );

@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "tsx watch src/index.ts",
+    "dev:open": "tsx watch src/index.ts --open-all",
     "start": "tsx src/index.ts",
     "typecheck": "tsc",
     "test": "vitest run",

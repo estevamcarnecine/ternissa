@@ -26,6 +26,7 @@ const player: SavedPlayer = {
   gold: 35,
   owned: ["glasses", "fox"],
   songs: { "good-morning-sun": 2 },
+  review: { day: "2026-12-21", stars: [3], weak: ["greetings|pick|hello"], boostUntil: 0 },
 };
 
 let store: PlayerStore;
@@ -123,6 +124,7 @@ describe("the player database", () => {
       owned: [],
       addon: "none",
       songs: {},
+      review: {}, // raw; saved.ts turns it into an empty review
       sleptAt: 0,
     });
     store.save(KEY, player, 2000);

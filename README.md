@@ -34,8 +34,9 @@ _GIF coming soon._
   - **Words in the Library** (Palavras na biblioteca), **Librarian Ivy** in the Library: say five things in English (book, table, chair, window, door), then take a book to Teacher Nilo and say hi to him.
   - **Lunch Time** (Hora do almoço), **Cook Bruno** in the Cafeteria: order food and a drink politely ("I'd like a sandwich, please").
   - Finished quests can be practiced again. The **Quests** (Missões) button lists every quest: not started, in progress or done, and what to do next.
-- **Lessons:** a Duolingo-like trail. Click the **lesson board** (an easel under the "Lessons / Lições" sign in Classroom 2) to walk up to it and open your trail: three units of five lessons on a winding path, each under a banner with its name. **Unit 1: Hello!** (Greetings, People, The classroom, Numbers, Colors), **Unit 2: Every day** (Family, Food, Animals, Days of the week, At the university) and **Unit 3: Actions and feelings** (Verbs, Feelings, The body, Clothes, Phrases). Finishing the last lesson of a unit opens the next unit.
-  - Each lesson asks every word once: a Portuguese word to match with its English word, or the other way round, picking one of 4 answers (click it, or press 1 to 4). After answering, every word shows its translation below it. Wrong answers come back at the end of the lesson.
+- **Lessons:** a Duolingo-like trail. Click the **lesson board** (an easel under the "Lessons / Lições" sign in Classroom 2) to walk up to it and open your trail: sections with their level (like **Section 1: First steps · A1**), units under banners, and lessons on a winding path. **Section 1 (A1)** has 9 units: Hello!, About me, Where is it?, At the restaurant, Family and friends, Jobs, Clothes and colors, My day and Free time. **Section 2: Out and about (A2)** has Studies and places, Routines and feelings, and Travel and small talk. **Section 3: Stories and plans (A2+)** has People and online life, Stories and memories (the past), and Opinions and plans (comparing, the future). **Section 4: Trips and surprises (B1)** has Holidays (past review, "Who with?" questions, the hotel) and Incidents ("I was walking", "It was stolen", the doctor). **Section 5: At work (B1)** has Technology and the office (phrasal verbs like "log in" and "turn it off", "I have to"), Shopping ("try it on", online shopping, complaints) and Business and communication (meetings, emails, phone calls, "I was going to", "Could you…?"). **Section 6: Everyday life (B1)** has 14 units: Traveling alone, Chores, Job interviews, Meetings and teamwork, Old friends, Health and wellness, Social media and new ideas, Love and relationships, Sleeping habits, The arts, Movies, Politics, Fears and The whole family (with should, if-sentences, already/yet, for/since, used to, said/told, the passive, who/which/where and so/such). **Section 7: The wider world (B1+)** has 10 units: Taking care of the car, Traffic, Career goals, Tourism, Fame, Nature and the environment, Sports, Crime and the news, History and Wishes (with must/allowed to, might, have something done, the future continuous, past perfect, the passive with being/been, too much/too many, as…as and I wish / if only). **Section 8: Speaking your mind (B2)** has 9 units: Risks and rules, The good old days, Motivation and goals, Rumors and gossip, Telling what happened, The story of music, Disagreeing politely, Planning ahead and Drawing conclusions (with should have, supposed to, would for old habits, be used to, so that, despite/although, tag questions, the third conditional, the past perfect continuous, the future perfect and must be / must have). Some sentences can be built in two right orders, like "Turn off the computer" and "Turn the computer off": both count. A lesson has three kinds of exercise: **pick the word** (in the other language), **complete the sentence** (pick the word for the gap) and **build the sentence** (tap the English words in order to write the Portuguese sentence). Finishing a lesson opens the next one, also across units and sections; a lesson you finished always stays open.
+- **Daily Review:** after the last lesson of Section 8, the trail ends with the **Daily Review / Revisão diária** (a purple sign; the button at the top of the trail jumps to it). Every day it has 6 new levels, played in order: **Practice 1**, a **story**, **Practice 2**, another story, **Practice 3** and the **Final challenge**. Practice levels bring back the exercises you got wrong before (the server remembers them, and forgets one when you get it right here). A story is 6 short lines to read (English with Portuguese below), then 3 questions about it; the two stories change every day. The final challenge has harder sentences from Sections 5 to 8. Every level pays like a lesson, and finishing the final challenge gives **double XP for 15 minutes** (lessons and songs), shown at the top of the trail. A new day starts the 6 levels again.
+  - Each lesson asks its words first (a Portuguese word to match with its English word, or the other way round, picking one of 4 answers: click it, or press 1 to 4), then its gap sentences, then its sentences to build. After answering, every word and sentence shows its translation below it. Wrong answers come back at the end of the lesson.
   - Stars are a score shown at the top: **3 stars** with no mistakes, 2 with one, 1 with two or more (they shake when one goes). A lesson never fails; each mistake costs 10 sleep points instead (shown as "−10 sleep points").
   - Finishing a lesson gives **10 XP**, the **stars** and **5 gold per star**, and opens the next lesson. Lessons can be played again for more stars and gold; the best stars are kept. Your XP and gold show in the bottom bar.
   - The server holds the words, checks every answer and never sends the right answer before you answer. You must stand next to the board to start a lesson.
@@ -94,6 +95,8 @@ npm install
 npm run dev
 ```
 
+**Test mode:** start the server with `npm run dev:open` instead of `npm run dev` to open every lesson and the Daily Review without finishing the course. The trail then shows a red "Test mode / Modo de teste" note. Use it only for testing.
+
 Then open <http://localhost:5173> in your browser. To get a second player, open the game in a private (incognito) window or another browser. A second tab in the same browser is the same player, so it takes over from the first tab.
 
 ### The database
@@ -127,7 +130,7 @@ Each line needs the second it starts in the audio file. Open <http://localhost:5
 | Right-click yourself | Choose your outfit, its colors, your pet and your add-on |
 | Quests button | See your quests and what to do next |
 | Shop button | Spend your gold on new outfits, pets and add-ons |
-| Click the lesson board | Open your lesson trail (1 to 4 pick an answer, Enter continues) |
+| Click the lesson board | Open your lesson trail (1 to 4 pick an answer; building a sentence, 1 to 9 tap a word, Backspace takes it back, Enter checks; Enter continues) |
 | Sound button | Turn the music and sounds off or on |
 | Enter | Start typing, then Enter again to say it in a balloon (say "hi" near a staff member to start a quest) |
 | Esc | Stop typing and go back to moving, or close a panel |
@@ -175,15 +178,24 @@ ternissa/
 │   ├── index.html             The page: canvas, outfit, quest, shop and lesson panels, and the typing field
 │   └── src/
 │       ├── main.ts            Connects to the server, draws, camera, mouse and keyboard
-│       ├── spriteData.ts      Pixel art for characters, pets and add-ons, written as letters
-│       ├── sprites.ts         Turns the pixel art into pictures (also the whole map, once)
+│       ├── model3d.ts         The small 3D painter: turns 3D shapes into pixel art
+│       ├── models.ts          The 3D characters and pets (their shapes)
+│       ├── objects.ts         The 3D things on the map: trees, shelves, desks, beds, fences...
+│       ├── spriteData.ts      Shared drawing bits: directions, walking steps, colors, pet colors
+│       ├── sprites.ts         Turns the 3D models into pictures (also the whole map, once)
 │       ├── tileArt.ts         The university art: the color of every pixel of every tile
-│       ├── tileData.ts        Pixel art for the trees, written as letters
+│       ├── daylight.ts        Day and night from your clock: light, lamps, fireflies, pond stars
+│       ├── alive.ts           Gentle motion: breathing, blinking, swaying trees, butterflies
+│       ├── ambience.ts        The sounds around you: what plays, how loud (rules)
+│       ├── soundEngine.ts     Makes those sounds with code (no sound files)
+│       ├── cozy.ts            Small page rules: bouncing rewards, calmer motion
+│       ├── greeting.ts        Clicking an NPC says "hi" for you
+│       ├── screen.ts          Sharp drawing on any screen
 │       ├── input.ts           Holding W A S D or arrow keys to walk
 │       ├── questList.ts       The text of the Quests list (status and next step)
 │       ├── account.ts         The account button text (Create account, or Logged in as …)
 │       ├── shopList.ts        The shop on screen: what you may wear, Buy or Owned, prices
-│       ├── trail.ts           The lesson trail: done, next and locked lessons, the path, lesson texts
+│       ├── trail.ts           The lesson trail: done, next and locked lessons, the path, lesson texts, the Daily Review
 │       ├── sleeping.ts        Sleep on screen: beds you can sleep in, the sleeping screen, mistake costs
 │       ├── listening.ts       The Listening Room on screen: line times, gaps, voice speed, the timing helper
 │       ├── balloons.ts        Speech balloons: what they say, how long they stay, wrapping lines
@@ -208,7 +220,10 @@ ternissa/
         ├── quests.ts          The three quests, answer checking and quest progress
         ├── shop.ts            The shop: items, prices, buying, and what you may wear
         ├── addons.ts          The four add-ons, in English + Portuguese
-        ├── lessons.ts         The lesson trail: words, exercises, answer checking, stars, XP and gold
+        ├── course.ts          The English course: sections, units, lessons, words and sentences
+        ├── lessons.ts         The lesson rules: exercises, answer checking, stars, XP and gold
+        ├── stories.ts         The short stories of the Daily Review, with their questions
+        ├── review.ts          The Daily Review rules: the 6 levels of a day, wrong exercises, the XP boost
         ├── songs.ts           The Listening Room: the 4 songs, gaps, answer checking and stars
         ├── english.ts         Reading English answers: short forms, greetings, goodbyes
         ├── chat.ts            The chat rule (100 character limit)

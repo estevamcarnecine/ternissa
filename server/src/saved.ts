@@ -14,9 +14,11 @@ import { checkLessonStars, checkXp, type LessonStars } from "./lessons";
 import { DEFAULT_ADDON, isAddonChoice, type AddonChoice } from "./addons";
 import { canUse, checkGold, checkOwned } from "./shop";
 import { checkSongStars, type SongStars } from "./songs";
+import { checkReview, type Review } from "./review";
 
 // Saved: looks, place, sleep points, quest progress, XP, lesson stars, gold,
-// what they bought in the shop, and song stars from the Listening Room.
+// what they bought in the shop, song stars from the Listening Room, and
+// their Daily Review (today's stars, the exercises they got wrong, the XP boost).
 export interface SavedPlayer {
   name: string;
   outfit: OutfitId;
@@ -32,6 +34,7 @@ export interface SavedPlayer {
   gold: number;
   owned: string[]; // ids of the outfits, pets and add-ons bought in the shop
   songs: SongStars; // the best stars of each song finished in the Listening Room
+  review: Review; // the Daily Review (see review.ts)
 }
 
 // What the save looks like before we checked it (it may come from an old
@@ -75,6 +78,7 @@ export function toSaved(player: SavedPlayer): SavedPlayer {
     gold: player.gold,
     owned: [...player.owned],
     songs: { ...player.songs },
+    review: { ...player.review, stars: [...player.review.stars], weak: [...player.review.weak] },
   };
 }
 
@@ -130,5 +134,6 @@ export function checkSaved(
     gold: checkGold(save.gold),
     owned,
     songs: checkSongStars(save.songs),
+    review: checkReview(save.review),
   };
 }

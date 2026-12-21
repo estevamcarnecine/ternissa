@@ -133,11 +133,18 @@ function arm(side: number, swing: number, colors: PartColors): Shape[] {
   return [tube(shoulder, hand, 0.085, colors.body), ball(hand, 0.085, SKIN)];
 }
 
-// Every shape of a character in an outfit and colors, in one walking picture.
-export function characterShapes(outfitId: string, colors: PartColors, frame: Frame, addonId = "none"): Shape[] {
+// Eyes closed (asleep, or in a blink): thin lines instead of round eyes.
+export function closeEyes(shape: Shape): Shape {
+  if (shape.kind !== "ellipsoid" || shape.color !== EYES) return shape;
+  return { ...shape, radii: [shape.radii[0] * 1.2, shape.radii[1] * 0.3, shape.radii[2]] };
+}
+
+// Every shape of a character in an outfit and colors, in one walking picture
+// (with the eyes closed for a blink).
+export function characterShapes(outfitId: string, colors: PartColors, frame: Frame, addonId = "none", eyesClosed = false): Shape[] {
   const swing = legSwing(frame);
   const headwear = HEADWEAR[outfitId] ?? HEADWEAR.traveler;
-  return [
+  const shapes: Shape[] = [
     ...leg(1, swing, colors),
     ...leg(-1, -swing, colors),
     blob([0, 0.56, 0], [0.24, 0.13, 0.18], colors.legs), // hips
@@ -153,6 +160,7 @@ export function characterShapes(outfitId: string, colors: PartColors, frame: Fra
     ...headwear(colors.head),
     ...(ADDON_MODELS[addonId]?.() ?? []),
   ];
+  return eyesClosed ? shapes.map(closeEyes) : shapes;
 }
 
 // The picture size of a character: the smooth look (a) and the chunky look (b).

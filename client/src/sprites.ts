@@ -43,9 +43,12 @@ export function characterSprite(
   facing: Facing,
   frame: Frame,
   addonId = "none",
+  eyesClosed = false,
 ): HTMLCanvasElement {
-  const key = `${outfitId}/${colors.head}/${colors.body}/${colors.legs}/${colors.boots}/${facing}/${frame}/${addonId}`;
-  return cached(key, () => paint(renderShapes(characterShapes(outfitId, colors, frame, addonId), characterView(facing))));
+  const key = `${outfitId}/${colors.head}/${colors.body}/${colors.legs}/${colors.boots}/${facing}/${frame}/${addonId}/${eyesClosed}`;
+  return cached(key, () =>
+    paint(renderShapes(characterShapes(outfitId, colors, frame, addonId, eyesClosed), characterView(facing))),
+  );
 }
 
 export function petSprite(petId: string, facing: Facing, frame: Frame = "stand"): HTMLCanvasElement {

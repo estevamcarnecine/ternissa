@@ -484,6 +484,75 @@
       #trail-xp .pt {
         font-size: 12px;
       }
+      /* Test mode (npm run dev:open): a small red note under the XP. */
+      #trail-test {
+        padding: 3px 12px;
+        background: #fde2dc;
+        border: 2px dashed #d8574a;
+        border-radius: 10px;
+        color: #8a2a20;
+      }
+      #trail-test .pt {
+        font-size: 12px;
+      }
+      /* Jumps down to the Daily Review, at the end of the trail. */
+      #trail-daily {
+        padding: 6px 16px;
+        background: linear-gradient(180deg, #8a5ab8, #6a3f96);
+        border: 2px solid #c6a4e4;
+        border-radius: 12px;
+        box-shadow: 0 4px 0 #3e2259;
+        color: var(--paper);
+      }
+      #trail-daily .en {
+        font-weight: 800;
+      }
+      #lesson-sheet #trail-daily .pt {
+        color: #e8d8f6;
+        font-size: 12px;
+      }
+      #trail-daily:active {
+        transform: translateY(3px);
+        box-shadow: 0 1px 0 #3e2259;
+      }
+      /* The Daily Review's sign is purple, so it stands out from the sections. */
+      .trail-section.daily {
+        background: linear-gradient(180deg, #7a4fa6, #5a3483);
+        border-color: #c6a4e4;
+        box-shadow: 0 5px 0 #33194d;
+      }
+      /* A story of the Daily Review: every line in English, its Portuguese below. */
+      #lesson-story {
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+        width: 100%;
+        padding: 14px 18px;
+        background: #ffffff;
+        border: 3px solid #e2d3b3;
+        border-radius: 16px;
+        text-align: left;
+      }
+      #lesson-story .en {
+        font-size: 17px;
+        font-weight: 600;
+      }
+      #lesson-story .pt {
+        color: var(--pt-on-paper);
+        font-size: 14px;
+      }
+      #finish-boost {
+        padding: 6px 16px;
+        background: #efe3fa;
+        border: 2px solid #b48ad8;
+        border-radius: 12px;
+        animation: pop 0.5s ease-out;
+      }
+      #finish-boost .en {
+        font-weight: 800;
+        color: #5a3483;
+      }
+
       /* The winding path: a dotted line behind the round lesson buttons. */
       #trail-path {
         position: relative;
@@ -543,6 +612,47 @@
             inset 0 4px 0 rgba(255, 255, 255, 0.35),
             0 0 0 10px rgba(111, 196, 80, 0.3);
         }
+      }
+      /* A section's sign: its level in a round badge, and its name. */
+      .trail-section {
+        position: absolute;
+        left: 50%;
+        transform: translate(-50%, -50%);
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        width: calc(100% - 20px);
+        padding: 10px 14px;
+        background: linear-gradient(180deg, #3f6f8f, #2c5470);
+        border: 3px solid #86b4cf;
+        border-radius: 16px;
+        box-shadow: 0 5px 0 #1b3446;
+        color: var(--paper);
+        text-align: left;
+      }
+      .trail-section .en {
+        font-size: 19px;
+        font-weight: 800;
+      }
+      #lesson-sheet .trail-section .pt {
+        color: #cfe6f3;
+      }
+      .trail-level {
+        flex: none;
+        display: grid;
+        place-items: center;
+        width: 46px;
+        height: 46px;
+        border-radius: 50%;
+        background: radial-gradient(circle at 35% 30%, #ffe08a, #e9a92c);
+        border: 3px solid #b47a14;
+        color: #5a3a08;
+        font-size: 17px;
+        font-weight: 800;
+      }
+      .trail-section.locked {
+        filter: grayscale(0.7);
+        opacity: 0.7;
       }
       /* A unit's name on a wooden banner, above its lessons. */
       .trail-unit {
@@ -683,6 +793,9 @@
         gap: 12px;
         width: 100%;
       }
+      #lesson-options.single {
+        grid-template-columns: 1fr;
+      }
       .option {
         display: flex;
         align-items: center;
@@ -736,6 +849,81 @@
       .option.faded {
         opacity: 0.6;
       }
+      /* A sentence to read (a gap or a sentence to build) is smaller than one word. */
+      #lesson-prompt.sentence .word {
+        font-size: 22px;
+      }
+      /* Building a sentence: your words on a line, the word tiles below it. */
+      #lesson-build {
+        display: flex;
+        flex-direction: column;
+        gap: 18px;
+        width: 100%;
+      }
+      #lesson-line {
+        display: flex;
+        flex-wrap: wrap;
+        align-content: flex-start;
+        gap: 8px;
+        min-height: 104px;
+        padding: 8px 4px;
+        border-radius: 10px;
+        background: repeating-linear-gradient(180deg, transparent 0 46px, #d9c7a4 46px 48px);
+      }
+      #lesson-line.right {
+        background-color: #e4f6d6;
+      }
+      #lesson-line.wrong {
+        background-color: #fde2dc;
+      }
+      #lesson-tiles {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: center;
+        gap: 8px;
+      }
+      .tile {
+        position: relative;
+        height: 40px;
+        padding: 0 14px;
+        background: #ffffff;
+        border: 3px solid #d9c7a4;
+        border-radius: 12px;
+        box-shadow: 0 3px 0 #d9c7a4;
+        color: var(--ink);
+        font-size: 18px;
+        font-weight: 700;
+        transition: transform 0.08s;
+      }
+      .tile:not(:disabled):hover {
+        border-color: #e0a63a;
+      }
+      .tile:not(:disabled):active {
+        transform: translateY(2px);
+        box-shadow: 0 1px 0 #d9c7a4;
+      }
+      .tile:disabled {
+        cursor: default;
+      }
+      .tile[data-key]::after {
+        content: attr(data-key);
+        position: absolute;
+        top: 1px;
+        left: 4px;
+        font-size: 10px;
+        font-weight: 400;
+        color: #b09a74;
+      }
+      /* A tile that is on your sentence leaves its empty place in the bank. */
+      .tile.used {
+        background: #efe5d2;
+        border-color: #e2d3b3;
+        box-shadow: none;
+        color: transparent;
+      }
+      .tile.used::after {
+        content: none;
+      }
       #lesson-feedback {
         width: 100%;
         min-height: 54px;
@@ -758,6 +946,7 @@
       #lesson-feedback.wrong .en {
         color: #b23a2e;
       }
+      #lesson-check,
       #lesson-continue,
       #finish-continue {
         min-width: 180px;
@@ -768,14 +957,17 @@
         box-shadow: 0 5px 0 #2f7a24;
         color: #ffffff;
       }
+      #lesson-check .en,
       #lesson-continue .en,
       #finish-continue .en {
         font-weight: 800;
       }
+      #lesson-sheet #lesson-check .pt,
       #lesson-sheet #lesson-continue .pt,
       #lesson-sheet #finish-continue .pt {
         color: #f4ffe8;
       }
+      #lesson-check:not(:disabled):active,
       #lesson-continue:active,
       #finish-continue:active {
         transform: translateY(3px);
@@ -783,6 +975,12 @@
       }
       #lesson-continue:disabled {
         visibility: hidden;
+      }
+      /* Check waits, grey, until there is at least one word on your sentence. */
+      #lesson-check:disabled {
+        background: #c9bfae;
+        box-shadow: 0 5px 0 #a39782;
+        cursor: default;
       }
       #finish-stars {
         font-size: 54px;
@@ -1213,6 +1411,143 @@
       #chat-hint .pt {
         font-size: 13px;
       }
+      /* ---------- A cozy page: rounded letters, paper that pops open, soft presses ---------- */
+      body,
+      button,
+      input {
+        font-family: "Nunito", system-ui, -apple-system, "Segoe UI", sans-serif;
+      }
+      /* A faint paper grain (made right here, no image file). */
+      :root {
+        --paper-grain: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='180' height='180'><filter id='g'><feTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 0.42  0 0 0 0 0.28  0 0 0 0 0.12  0 0 0 0.14 0'/></filter><rect width='100%' height='100%' filter='url(%23g)'/></svg>");
+      }
+      #outfit-sheet,
+      #quests-sheet,
+      #shop-sheet,
+      #account-sheet,
+      #listen-sheet,
+      #lesson-sheet,
+      #sleep-sheet {
+        background:
+          var(--paper-grain),
+          radial-gradient(ellipse at 30% 0%, #fdf5e3, transparent 70%),
+          var(--paper);
+        box-shadow:
+          inset 0 2px 0 rgba(255, 255, 255, 0.6),
+          inset 0 -3px 0 rgba(160, 120, 70, 0.18),
+          0 3px 0 #3a2617,
+          0 16px 40px rgba(20, 10, 4, 0.45);
+        animation: sheet-in 0.28s cubic-bezier(0.2, 1.25, 0.4, 1);
+      }
+      /* The dark cover behind a panel fades in while the paper pops up. */
+      #outfit-panel,
+      #quests-panel,
+      #shop-panel,
+      #account-panel,
+      #listen-panel,
+      #lesson-panel,
+      #sleep-panel {
+        animation: cover-in 0.22s ease-out;
+        backdrop-filter: blur(1.5px);
+      }
+      @keyframes cover-in {
+        from {
+          background-color: rgba(30, 20, 12, 0);
+          backdrop-filter: blur(0);
+        }
+      }
+      @keyframes sheet-in {
+        from {
+          opacity: 0;
+          transform: translateY(14px) scale(0.94);
+        }
+      }
+      /* Wooden buttons lift a little under the mouse and press down when clicked. */
+      #music-button,
+      #account-button,
+      #account-create,
+      #account-login,
+      #account-logout,
+      #account-close,
+      #quests-button,
+      #shop-button,
+      #outfit-close,
+      #quests-close,
+      #shop-close,
+      #trail-close {
+        transition:
+          transform 0.12s ease-out,
+          box-shadow 0.12s ease-out,
+          background 0.12s;
+      }
+      #music-button:hover,
+      #account-button:hover,
+      #account-create:hover,
+      #account-login:hover,
+      #account-logout:hover,
+      #account-close:hover,
+      #quests-button:hover,
+      #shop-button:hover,
+      #outfit-close:hover,
+      #quests-close:hover,
+      #shop-close:hover,
+      #trail-close:hover {
+        transform: translateY(-1px);
+        box-shadow:
+          inset 0 2px 0 rgba(255, 230, 190, 0.25),
+          0 4px 0 #2a1c12,
+          0 6px 12px rgba(0, 0, 0, 0.25);
+      }
+      #music-button:active,
+      #account-button:active,
+      #account-create:active,
+      #account-login:active,
+      #account-logout:active,
+      #account-close:active,
+      #quests-button:active,
+      #shop-button:active,
+      #outfit-close:active,
+      #quests-close:active,
+      #shop-close:active,
+      #trail-close:active {
+        transform: translateY(2px);
+        box-shadow:
+          inset 0 2px 0 rgba(255, 230, 190, 0.25),
+          0 1px 0 #2a1c12;
+      }
+      /* Gold and XP bounce when they grow. */
+      #xp,
+      #gold {
+        transform-origin: left center;
+      }
+      .bump {
+        animation: bump 0.55s cubic-bezier(0.3, 1.6, 0.5, 1);
+      }
+      @keyframes bump {
+        30% {
+          transform: scale(1.22);
+          filter: brightness(1.3);
+        }
+      }
+      /* A warm golden ring around whatever the keyboard is on. */
+      :focus-visible {
+        outline: 3px solid var(--gold);
+        outline-offset: 2px;
+      }
+      /* Warm wooden scrollbars in the big panels. */
+      * {
+        scrollbar-color: var(--wood-light) transparent;
+      }
+      /* Someone asked their computer for less motion: animations become instant. */
+      @media (prefers-reduced-motion: reduce) {
+        *,
+        *::before,
+        *::after {
+          animation-duration: 0.01ms !important;
+          animation-iteration-count: 1 !important;
+          transition-duration: 0.01ms !important;
+        }
+      }
     </style>
   </head>
   <body>
@@ -1348,6 +1683,8 @@
             <div id="trail-view">
               <div id="trail-title"></div>
               <div id="trail-xp"></div>
+              <div id="trail-test" hidden></div>
+              <button id="trail-daily" type="button"></button>
               <div id="trail-path"></div>
               <button id="trail-close" type="button"></button>
             </div>
@@ -1359,8 +1696,14 @@
               </div>
               <div id="lesson-instruction"></div>
               <div id="lesson-prompt"></div>
+              <div id="lesson-story" hidden></div>
               <div id="lesson-options"></div>
+              <div id="lesson-build" hidden>
+                <div id="lesson-line"></div>
+                <div id="lesson-tiles"></div>
+              </div>
               <div id="lesson-feedback"></div>
+              <button id="lesson-check" type="button" hidden></button>
               <button id="lesson-continue" type="button"></button>
             </div>
             <div id="finish-view" hidden>
@@ -1368,6 +1711,7 @@
               <div id="finish-stars"></div>
               <div id="finish-best"></div>
               <div id="finish-xp"></div>
+              <div id="finish-boost" hidden></div>
               <button id="finish-continue" type="button"></button>
             </div>
             <div id="tired-view" hidden>

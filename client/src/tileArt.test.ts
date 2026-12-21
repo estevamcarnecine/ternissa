@@ -10,12 +10,8 @@ import {
   GRASS,
   HALL,
   JUKEBOX,
-  JUKEBOX_HEIGHT,
-  JUKEBOX_LIGHTS,
-  JUKEBOX_WIDTH,
   LESSON_BOARD,
   danceFloorColor,
-  jukeboxPixel,
   PATH,
   SHELF,
   TABLE,
@@ -23,12 +19,13 @@ import {
   TREE,
   WALL,
   WATER,
-  SHELF_HEIGHT,
-  SHELF_WIDTH,
-  EASEL_HEIGHT,
-  EASEL_WIDTH,
-  easelPixel,
   WALL_BEVEL,
+  CLOVER,
+  STONE,
+  roundStone,
+  WALL_LIT_EDGE,
+  BRICKS_TOP,
+  windowColor,
   groundLight,
   outdoorLight,
   shade,
@@ -39,13 +36,12 @@ import {
   isOpenTileKind,
   isTallTile,
   lighten,
-  shelfPixel,
   showsWallFace,
   wallDecor,
   tileColor,
   type MapView,
 } from "./tileArt";
-import { TREE_HEIGHT, TREE_PALETTE, TREE_ROWS, TREE_WIDTH } from "./tileData";
+import { darken } from "./spriteData";
 
 // A small map with every kind of tile.
 // prettier-ignore
@@ -108,8 +104,8 @@ describe("tile colors", () => {
   });
 
   it("draws a chalkboard as one board across its tiles, framed only at its ends", () => {
-    expect(tileColor(view, 1, 0, 1, 8)).toBe(ART.wood); // the left end has a frame
-    expect(tileColor(view, 1, 0, 15, 8)).not.toBe(ART.wood); // no frame where the next board tile joins
+    expect(tileColor(view, 1, 0, 1, 10)).toBe(lighten(ART.wood, 1.2)); // the left end has a frame, lit from the left
+    expect(tileColor(view, 1, 0, 15, 10)).not.toBe(lighten(ART.wood, 1.2)); // no frame where the next board tile joins
     expect([ART.chalkboard, ART.chalkboardDark]).toContain(tileColor(view, 2, 0, 0, 12));
     expect(allPixels(1, 0).concat(allPixels(2, 0))).toContain(ART.chalk);
   });
@@ -131,8 +127,14 @@ describe("tile colors", () => {
   });
 
   it("gives the pond a stone rim only where it meets the ground", () => {
-    expect(tileColor(view, 1, 3, 0, 8)).toBe(ART.waterRim); // grass on the left
-    expect(tileColor(view, 1, 3, 15, 8)).not.toBe(ART.waterRim); // more water on the right
+    expect(tileColor(view, 1, 3, 0, 8)).toBe(lighten(ART.waterRim, 1.08)); // grass on the left: a lit rim stone
+    expect(tileColor(view, 1, 3, 15, 8)).not.toBe(lighten(ART.waterRim, 1.08)); // more water on the right
+    expect(tileColor(view, 1, 3, 0, 7)).toBe(darken(ART.waterRim, 0.8)); // the joint between two rim stones
+  });
+
+  it("makes the far edge of the pond catch the light", () => {
+    const pond: MapView = { tileAt: (_x, y) => (y === 0 ? WATER : GRASS) };
+    expect(tileColor(pond, 0, 0, 8, 13)).toBe(lighten(ART.water, 1.12));
   });
 
   it("puts flowers in the flower bed", () => {
@@ -152,6 +154,38 @@ describe("tile colors", () => {
     const deskUnderBoard: MapView = { tileAt: (x, y) => [[BOARD], [DESK]][y]?.[x] };
     const deskInTheOpen: MapView = { tileAt: (x, y) => [[HALL], [DESK]][y]?.[x] };
     expect(tileColor(deskUnderBoard, 0, 1, 5, 0)).not.toBe(tileColor(deskInTheOpen, 0, 1, 5, 0));
+  });
+});
+
+describe("3D ground", () => {
+  const brightness = (hex: string) => parseInt(hex.slice(1, 3), 16) + parseInt(hex.slice(3, 5), 16) + parseInt(hex.slice(5, 7), 16);
+
+  it("draws round stones: outlined, lit on the top-left, darker on the bottom-right, with a shadow", () => {
+    expect(roundStone(10, 10, 10, 10, 3)).toBe(STONE.middle); // the middle
+    expect(roundStone(8, 9, 10, 10, 3)).toBe(STONE.lit); // the top-left
+    expect(roundStone(12, 11, 10, 10, 3)).toBe(STONE.shade); // the bottom-right
+    expect(roundStone(13, 10, 10, 10, 3)).toBe(STONE.outline); // the edge
+    expect(roundStone(13, 12, 10, 10, 3)).toBe(darken(ART.dirt, 0.84)); // its shadow
+    expect(roundStone(0, 0, 10, 10, 3)).toBeUndefined();
+    expect(brightness(STONE.lit)).toBeGreaterThan(brightness(STONE.shade));
+  });
+
+  it("gives some grass tiles a clover clump, lit on the top-left and outlined", () => {
+    const grass: MapView = { tileAt: () => GRASS };
+    const seen = new Set<string>();
+    for (let tx = 0; tx < 40; tx++) for (let px = 0; px < 16; px++) for (let py = 0; py < 16; py++) seen.add(tileColor(grass, tx, 0, px, py));
+    for (const color of [CLOVER.lit, CLOVER.middle, CLOVER.shade, CLOVER.outline, CLOVER.shadow]) expect(seen).toContain(color);
+    expect(brightness(CLOVER.lit)).toBeGreaterThan(brightness(CLOVER.shade));
+  });
+
+  it("gives flowers 3D heads: petals toward the light brighter than the others", () => {
+    const bed: MapView = { tileAt: () => FLOWERS };
+    const pixels = Array.from({ length: 256 }, (_, i) => tileColor(bed, 3, 3, i % 16, Math.floor(i / 16)));
+    expect(pixels).toContain(ART.flowerCenter);
+    // Find a flower center: its upper petal is brighter than its lower one.
+    const i = pixels.indexOf(ART.flowerCenter);
+    const [px, py] = [i % 16, Math.floor(i / 16)];
+    expect(brightness(tileColor(bed, 3, 3, px, py - 1))).toBeGreaterThan(brightness(tileColor(bed, 3, 3, px, py + 1)));
   });
 });
 
@@ -176,15 +210,56 @@ describe("a little 3D", () => {
   it("draws a wall seen from above as its stone top, and a wall front as bricks", () => {
     const top = new Set([ART.wallTop, ART.wallTopLight, ART.wallTopEdge, ART.wallTopJoint]);
     expect(top.has(tileColor(roomView, 0, 1, 8, 8))).toBe(true);
-    const face = new Set([ART.brick, ART.brickLight, ART.brickDark]);
-    expect(face.has(tileColor(roomView, 3, 0, 2, 10))).toBe(true);
+    const face = tileColor(roomView, 2, 2, 2, 11); // the front wall, between its windows
+    const [r, g, b] = [1, 3, 5].map((i) => parseInt(face.slice(i, i + 2), 16));
+    expect(r > g && g > b).toBe(true); // a warm brick red
+    expect(top.has(face)).toBe(false);
+  });
+
+  it("outlines a wall top where it ends, and lights its left and back edges", () => {
+    // (0,0) is the top-left corner of the room walls: open on the left and the back.
+    const corner: MapView = { tileAt: (x, y) => [[GRASS, GRASS, GRASS], [GRASS, WALL, WALL], [GRASS, WALL, WALL]][y]?.[x] };
+    expect(tileColor(corner, 1, 1, 0, 8)).toBe(ART.wallTopEdge); // the outline on the left
+    expect(tileColor(corner, 1, 1, 8, 0)).toBe(ART.wallTopEdge); // and at the back
+    const brightness = (hex: string) => parseInt(hex.slice(1, 3), 16);
+    const middle = tileColor(corner, 1, 1, 9, 9);
+    expect(brightness(tileColor(corner, 1, 1, 1, 9))).toBeGreaterThan(brightness(middle)); // the lit left edge
+    expect(brightness(tileColor(corner, 1, 1, 9, 1))).toBeGreaterThan(brightness(middle)); // the lit back edge
+    for (let i = 1; i < WALL_LIT_EDGE.length; i++) expect(WALL_LIT_EDGE[i]).toBeLessThan(WALL_LIT_EDGE[i - 1]);
+  });
+
+  it("puts a lit stone ledge over the bricks, with a dark shadow under it", () => {
+    const brightness = (hex: string) => parseInt(hex.slice(1, 3), 16);
+    const ledge = tileColor(roomView, 2, 2, 2, BRICKS_TOP - 2);
+    const under = tileColor(roomView, 2, 2, 2, BRICKS_TOP - 1);
+    const brick = tileColor(roomView, 2, 2, 2, BRICKS_TOP + 3);
+    expect(brightness(ledge)).toBeGreaterThan(brightness(brick));
+    expect(brightness(under)).toBeLessThan(brightness(brick));
+  });
+
+  it("rounds each brick: a lit top edge, deeper mortar, and its own color", () => {
+    const brightness = (hex: string) => parseInt(hex.slice(1, 3), 16);
+    const topEdge = tileColor(roomView, 2, 2, 2, BRICKS_TOP + 3); // the first row of a brick
+    const body = tileColor(roomView, 2, 2, 2, BRICKS_TOP + 4);
+    const mortar = tileColor(roomView, 2, 2, 2, BRICKS_TOP + 5);
+    expect(brightness(topEdge)).toBeGreaterThan(brightness(body));
+    expect(brightness(mortar)).toBeLessThan(brightness(body));
+    const bricks = new Set([0, 1, 2, 3].map((x) => tileColor(roomView, x, 2, 2, BRICKS_TOP + 4)));
+    expect(bricks.size).toBeGreaterThan(1); // not all the same
+  });
+
+  it("sets windows into the wall: the frame lit on top, darker below, with a shadow on the glass", () => {
+    const brightness = (hex: string) => parseInt(hex.slice(1, 3), 16);
+    expect(brightness(windowColor(6, 7)!)).toBeGreaterThan(brightness(windowColor(6, 13)!));
+    expect(windowColor(6, 8)).toBe(darken(ART.glass, 0.72));
+    expect(windowColor(0, 0)).toBeUndefined();
   });
 
   it("puts windows on every third wall front that looks outside", () => {
     expect(hasWindow(roomView, 1, 2)).toBe(true); // 1 % 3 === 1, grass below
     expect(hasWindow(roomView, 2, 2)).toBe(false);
     expect(hasWindow(roomView, 1, 0)).toBe(true); // the top edge of the map, a room below
-    expect(tileColor(roomView, 1, 2, 5, 8)).toBe(ART.glass);
+    expect(tileColor(roomView, 1, 2, 6, 12)).toBe(ART.glass);
   });
 
   it("lets sunlight from a window fall on the floor below it", () => {
@@ -208,45 +283,6 @@ describe("a little 3D", () => {
     // A wall on the right casts no shadow on this side.
     const wallRight: MapView = { tileAt: (x, y) => [[FLOOR, WALL]][y]?.[x] };
     expect(tileColor(wallRight, 0, 0, 14, 8)).toBe(tileColor(openLeft, 0, 0, 14, 8));
-  });
-
-  it("makes the bookshelf a tall sprite with books, see-through at the edges", () => {
-    expect(SHELF_WIDTH).toBe(16);
-    expect(SHELF_HEIGHT).toBe(24);
-    const pixels: (string | undefined)[] = [];
-    for (let py = 0; py < SHELF_HEIGHT; py++) for (let px = 0; px < SHELF_WIDTH; px++) pixels.push(shelfPixel(0, px, py));
-    expect(pixels.some((c) => c !== undefined && ART.books.includes(c))).toBe(true);
-    expect(shelfPixel(0, 0, 10)).toBeUndefined();
-    expect(shelfPixel(0, 8, 0)).toBeUndefined();
-    expect(shelfPixel(0, 8, 23)).toBeUndefined(); // the floor shows under it
-    for (const c of pixels) if (c) expect(c).toMatch(HEX);
-  });
-
-  it("makes the lesson board a tall easel with a green chalkboard and a gold star", () => {
-    expect(EASEL_WIDTH).toBe(16);
-    expect(EASEL_HEIGHT).toBe(24);
-    const pixels: (string | undefined)[] = [];
-    for (let py = 0; py < EASEL_HEIGHT; py++) for (let px = 0; px < EASEL_WIDTH; px++) pixels.push(easelPixel(px, py));
-    expect(pixels).toContain(ART.chalkboard);
-    expect(pixels).toContain(ART.chalk);
-    expect(pixels).toContain(ART.sun); // the star
-    expect(easelPixel(0, 5)).toBeUndefined(); // see-through beside the board
-    expect(easelPixel(8, 23)).toBeUndefined(); // the floor shows under it
-    expect(easelPixel(6, 18)).toBeUndefined(); // and between its legs
-    for (const c of pixels) if (c) expect(c).toMatch(HEX);
-  });
-
-  it("makes the disco machine a tall sprite with colored lights and a record, see-through around it", () => {
-    expect(JUKEBOX_WIDTH).toBe(16);
-    expect(JUKEBOX_HEIGHT).toBe(24);
-    const pixels: (string | undefined)[] = [];
-    for (let py = 0; py < JUKEBOX_HEIGHT; py++) for (let px = 0; px < JUKEBOX_WIDTH; px++) pixels.push(jukeboxPixel(px, py));
-    for (const light of JUKEBOX_LIGHTS) expect(pixels).toContain(light);
-    expect(pixels).toContain(ART.wood);
-    expect(jukeboxPixel(0, 12)).toBeUndefined(); // see-through beside it
-    expect(jukeboxPixel(1, 0)).toBeUndefined(); // around its round top
-    expect(jukeboxPixel(8, 23)).toBeUndefined(); // the floor shows under it
-    for (const c of pixels) if (c) expect(c).toMatch(HEX);
   });
 
   it("gives the Listening Room a dance floor of purple squares, some of them glowing", () => {
@@ -356,19 +392,6 @@ describe("open tiles", () => {
     for (const kind of [GRASS, FLOOR, PATH, HALL, BED]) expect(isOpenTileKind(kind)).toBe(true);
     for (const kind of [WALL, BOARD, DESK, SHELF, TABLE, WATER, FLOWERS, FENCE, TREE, undefined]) {
       expect(isOpenTileKind(kind)).toBe(false);
-    }
-  });
-});
-
-describe("the tree picture", () => {
-  it("is 16 pixels wide and 24 tall", () => {
-    expect(TREE_ROWS).toHaveLength(TREE_HEIGHT);
-    for (const row of TREE_ROWS) expect(row).toHaveLength(TREE_WIDTH);
-  });
-
-  it("has a color for every letter", () => {
-    for (const row of TREE_ROWS) {
-      for (const letter of row) if (letter !== ".") expect(TREE_PALETTE[letter]).toMatch(HEX);
     }
   });
 });

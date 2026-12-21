@@ -14,6 +14,7 @@
 //   owned     what they bought in the shop, as JSON text, for example ["fox","glasses"]
 //   addon     the add-on they wear, or "none"
 //   songs     the best stars of each song finished, as JSON text, for example {"good-morning-sun":3}
+//   review    the Daily Review, as JSON text: today's stars, the exercises answered wrong, the XP boost
 //   slept_at  when they went to sleep in a Dormitory bed (milliseconds since 1970), 0 when awake
 //   saved_at  when it was last saved (milliseconds since 1970)
 //
@@ -98,17 +99,18 @@ export function openPlayerStore(path: string): PlayerStore {
   if (!columns.includes("owned")) db.exec("ALTER TABLE players ADD COLUMN owned TEXT NOT NULL DEFAULT '[]'");
   if (!columns.includes("addon")) db.exec("ALTER TABLE players ADD COLUMN addon TEXT NOT NULL DEFAULT 'none'");
   if (!columns.includes("songs")) db.exec("ALTER TABLE players ADD COLUMN songs TEXT NOT NULL DEFAULT '{}'");
+  if (!columns.includes("review")) db.exec("ALTER TABLE players ADD COLUMN review TEXT NOT NULL DEFAULT '{}'");
   if (!columns.includes("slept_at")) db.exec("ALTER TABLE players ADD COLUMN slept_at INTEGER NOT NULL DEFAULT 0");
 
   // Prepared statements: the "?" are filled in safely by SQLite, so a strange
   // value can never change the command itself.
-  const FIELDS = "name, outfit, head, body, legs, boots, pet, x, y, sleep, quests, xp, lessons, gold, owned, addon, songs, slept_at";
+  const FIELDS = "name, outfit, head, body, legs, boots, pet, x, y, sleep, quests, xp, lessons, gold, owned, addon, songs, review, slept_at";
   const select = db.prepare(`SELECT ${FIELDS} FROM players WHERE key = ?`);
   const selectSleepers = db.prepare(`SELECT key, ${FIELDS} FROM players WHERE slept_at > ?`);
   // Insert a new row, or update the row if this key is already saved.
   const upsert = db.prepare(`
-    INSERT INTO players (key, name, outfit, head, body, legs, boots, pet, x, y, sleep, quests, xp, lessons, gold, owned, addon, songs, slept_at, saved_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO players (key, name, outfit, head, body, legs, boots, pet, x, y, sleep, quests, xp, lessons, gold, owned, addon, songs, review, slept_at, saved_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT (key) DO UPDATE SET
       name = excluded.name, outfit = excluded.outfit,
       head = excluded.head, body = excluded.body, legs = excluded.legs, boots = excluded.boots,
@@ -116,7 +118,7 @@ export function openPlayerStore(path: string): PlayerStore {
       sleep = excluded.sleep, quests = excluded.quests,
       xp = excluded.xp, lessons = excluded.lessons,
       gold = excluded.gold, owned = excluded.owned, addon = excluded.addon, songs = excluded.songs,
-      slept_at = excluded.slept_at, saved_at = excluded.saved_at
+      review = excluded.review, slept_at = excluded.slept_at, saved_at = excluded.saved_at
   `);
 
   const insertAccount = db.prepare(
@@ -143,7 +145,8 @@ export function openPlayerStore(path: string): PlayerStore {
         key, player.name, player.outfit, head, body, legs, boots, player.pet,
         player.x, player.y, player.sleep, JSON.stringify(player.quests),
         player.xp, JSON.stringify(player.lessons),
-        player.gold, JSON.stringify(player.owned), player.addon, JSON.stringify(player.songs), sleptAt, now,
+        player.gold, JSON.stringify(player.owned), player.addon, JSON.stringify(player.songs),
+        JSON.stringify(player.review), sleptAt, now,
       );
     },
     createAccount(username, passwordHash, playerKey, now) {
@@ -190,6 +193,7 @@ function fromRow(row: Record<string, unknown>): UncheckedSave {
     gold: row.gold,
     owned: readJson(row.owned),
     songs: readJson(row.songs),
+    review: readJson(row.review),
     sleptAt: row.slept_at,
   };
 }

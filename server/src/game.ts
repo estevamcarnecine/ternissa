@@ -22,9 +22,10 @@ import {
   LESSON_RANGE,
   LESSON_XP,
   answerRun,
+  exerciseKey,
   findLesson,
   goldFor,
-  isChoice,
+  isAnswer,
   isUnlocked,
   questionOf,
   startRun,
@@ -34,6 +35,23 @@ import {
   type LessonStars,
   type Stars,
 } from "./lessons";
+import {
+  BOOST_MS,
+  boostedXp,
+  dailyLevelOf,
+  dayKey,
+  emptyReview,
+  isChallenge,
+  isCourseDone,
+  isDailyLevel,
+  isDailyOpen,
+  startDaily,
+  todayStars,
+  withDailyStars,
+  withWeak,
+  withoutWeak,
+  type Review,
+} from "./review";
 import { MAX_SLEEP, MISTAKE_COST, TIRED_NPC_LINE, checkSleptAt, energyAfterSleep, fullAt, tire } from "./sleep";
 import { arrivalCheck, isTargetOnMap } from "./walking";
 import {
@@ -80,6 +98,7 @@ export interface Player {
   gold: number; // earned in lessons, spent in the shop
   owned: string[]; // what they bought in the shop
   songs: SongStars; // the best stars of each song finished in the Listening Room
+  review: Review; // the Daily Review: today's stars, the exercises they got wrong, the XP boost
 }
 
 export interface MoveResult {
@@ -117,18 +136,18 @@ export interface TalkResult {
 }
 
 // What the student sees after answering a lesson question: if they were
-// right, the right option, every word in both languages, and then the next
-// question, or their stars and XP when the lesson is over.
+// right, the right option, the word or sentence in both languages, and then
+// the next question, or their stars and XP when the lesson is over.
 export interface LessonAnswer {
   correct: boolean;
-  answer: number; // which option was right
-  word: Term; // the word asked, in English and Portuguese
-  options: Term[]; // every option, in English and Portuguese
+  answer: number; // which option was right (-1 when building a sentence)
+  solution: Term; // the word or whole sentence, in English and Portuguese
+  options: Term[]; // a word question: every option, in English and Portuguese
   done: number;
   total: number;
   stars: Stars; // the stars they would get now: 3, 2 or 1
   next?: LessonQuestion;
-  finished?: { stars: Stars; best: Stars; xp: number; gold: number };
+  finished?: { stars: Stars; best: Stars; xp: number; gold: number; boost?: number }; // boost: ms of double XP won
   tooTired?: true; // this mistake took their last sleep points: the lesson is over, nothing earned
 }
 
@@ -187,6 +206,7 @@ export interface GameOptions {
   random?: RandomFn;
   npcs?: readonly NpcInfo[]; // the NPCs and where they stand
   now?: number; // the time the game starts
+  openAll?: boolean; // test mode: every lesson and the Daily Review are open
 }
 
 // Never trust the client: check that the input really is one of our directions.
@@ -204,6 +224,7 @@ function copyPlayer(player: Player): Player {
     lessons: { ...player.lessons },
     owned: [...player.owned],
     songs: { ...player.songs },
+    review: { ...player.review, stars: [...player.review.stars], weak: [...player.review.weak] },
   };
 }
 
@@ -219,6 +240,7 @@ export class Game {
   private readonly random: RandomFn;
   private readonly lessonBoards: Position[];
   private readonly jukeboxes: Position[];
+  readonly openAll: boolean;
   private players = new Map<string, Player>();
   private lastStepAt = new Map<string, number>(); // player id -> time of their last step
   private walkTargets = new Map<string, Position>(); // player id -> the tile they clicked
@@ -236,6 +258,7 @@ export class Game {
     this.random = options.random ?? Math.random;
     this.lessonBoards = tilesOf(this.map, LESSON_BOARD);
     this.jukeboxes = tilesOf(this.map, JUKEBOX);
+    this.openAll = options.openAll ?? false;
   }
 
   // ---------- Players ----------
@@ -263,6 +286,7 @@ export class Game {
           gold: 0,
           owned: [],
           songs: {},
+          review: emptyReview(),
         };
     const sleptAt = checkSleptAt(save?.sleptAt);
     if (sleptAt > 0) saved.sleep = energyAfterSleep(saved.sleep, sleptAt, now);
@@ -561,7 +585,7 @@ export class Game {
     const player = this.players.get(id);
     if (!player) return undefined;
     const lesson = findLesson(input);
-    if (!lesson || !isUnlocked(lesson.id, player.lessons)) return undefined;
+    if (!lesson || !(this.openAll || isUnlocked(lesson.id, player.lessons))) return undefined;
     if (!this.isNearLessonBoard(id) || player.sleep === 0) return undefined;
 
     const run = startRun(lesson, this.random);
@@ -569,21 +593,48 @@ export class Game {
     return questionOf(run);
   }
 
-  // Handle an "answer" request: the number of the option the student picked.
-  // Returns undefined if they are not in a lesson or the choice is not an option.
-  // A wrong answer costs sleep points; at 0 the lesson stops and nothing is
-  // earned. The last right answer finishes it: XP, gold and stars (the best are kept).
-  answerLesson(id: string, input: unknown): LessonAnswerResult | undefined {
+  // Handle a "start Daily Review level" request: the level (0 to 5). The
+  // Daily Review must be open (the last lesson finished, or the test mode),
+  // the level must be open today, and the student must stand next to a
+  // lesson board with sleep points left. Its questions work like a lesson's.
+  startDaily(id: string, input: unknown, now: number): LessonQuestion | undefined {
+    const player = this.players.get(id);
+    if (!player || !isDailyLevel(input)) return undefined;
+    if (!(this.openAll || isCourseDone(player.lessons))) return undefined;
+    const day = dayKey(now);
+    if (!isDailyOpen(input, player.review, day)) return undefined;
+    if (!this.isNearLessonBoard(id) || player.sleep === 0) return undefined;
+
+    const run = startDaily(input, player.review, day, this.random);
+    if (run.queue.length === 0) return undefined;
+    this.lessonRuns.set(id, run);
+    return questionOf(run);
+  }
+
+  // Handle an "answer" request: the number of the option the student picked,
+  // or the tiles they tapped to build a sentence.
+  // Returns undefined if they are not in a lesson or the answer is not possible.
+  // A wrong answer costs sleep points (and is remembered for the Daily
+  // Review); at 0 the lesson stops and nothing is earned. A right answer in
+  // the Daily Review makes that exercise not weak anymore. The last right
+  // answer finishes it: XP (double during the boost), gold and stars (the best
+  // are kept). Finishing the final challenge of the Daily Review starts the boost.
+  answerLesson(id: string, input: unknown, now = 0): LessonAnswerResult | undefined {
     const player = this.players.get(id);
     const run = this.lessonRuns.get(id);
     if (!player || !run) return undefined;
-    if (!isChoice(input, run)) return undefined;
+    if (!isAnswer(input, run)) return undefined;
 
+    const exercise = run.queue[0];
     const result = answerRun(run, input, this.random);
+    const level = dailyLevelOf(run.lessonId);
+    const key = exerciseKey(exercise);
+    if (key && !result.correct) player.review = withWeak(player.review, key);
+    if (key && result.correct && level !== undefined) player.review = withoutWeak(player.review, key);
     const answer: LessonAnswer = {
       correct: result.correct,
       answer: result.answer,
-      word: result.word,
+      solution: result.solution,
       options: result.options,
       done: result.run.done,
       total: result.run.total,
@@ -607,10 +658,21 @@ export class Game {
 
     this.lessonRuns.delete(id);
     const stars = result.stars;
-    player.lessons = withStars(player.lessons, run.lessonId, stars);
-    player.xp += LESSON_XP;
+    const xp = boostedXp(LESSON_XP, now, player.review.boostUntil);
+    player.xp += xp;
     player.gold += goldFor(stars);
-    answer.finished = { stars, best: player.lessons[run.lessonId], xp: LESSON_XP, gold: goldFor(stars) };
+    if (level === undefined) {
+      player.lessons = withStars(player.lessons, run.lessonId, stars);
+      answer.finished = { stars, best: player.lessons[run.lessonId], xp, gold: goldFor(stars) };
+      return { answer, player: copyPlayer(player) };
+    }
+    const day = dayKey(now);
+    player.review = withDailyStars(player.review, day, level, stars);
+    answer.finished = { stars, best: todayStars(player.review, day)[level] ?? stars, xp, gold: goldFor(stars) };
+    if (isChallenge(level)) {
+      player.review = { ...player.review, boostUntil: now + BOOST_MS };
+      answer.finished.boost = BOOST_MS;
+    }
     return { answer, player: copyPlayer(player) };
   }
 
@@ -648,7 +710,7 @@ export class Game {
   // if they are not playing or the answer is not for the line asked now.
   // Every wrong word costs sleep points; at 0 the song stops and nothing is
   // earned. The last line finishes the song: XP, gold and stars (the best are kept).
-  answerSongLine(id: string, input: unknown): SongLineResult | undefined {
+  answerSongLine(id: string, input: unknown, now = 0): SongLineResult | undefined {
     const player = this.players.get(id);
     const run = this.songRuns.get(id);
     const song = run && findSong(run.songId);
@@ -679,9 +741,10 @@ export class Game {
     this.songRuns.delete(id);
     const stars = result.stars!;
     player.songs = withSongStars(player.songs, song.id, stars);
-    player.xp += SONG_XP;
+    const xp = boostedXp(SONG_XP, now, player.review.boostUntil);
+    player.xp += xp;
     player.gold += goldFor(stars);
-    answer.finished = { stars, best: player.songs[song.id], xp: SONG_XP, gold: goldFor(stars) };
+    answer.finished = { stars, best: player.songs[song.id], xp, gold: goldFor(stars) };
     return { answer, player: copyPlayer(player) };
   }
 

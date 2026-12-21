@@ -27,6 +27,7 @@ const goodSave: SavedPlayer = {
   gold: 60,
   owned: ["scarf", "owl"],
   songs: { "last-train-home": 3 },
+  review: { day: "2026-12-21", stars: [3, 2], weak: ["greetings|pick|hello"], boostUntil: 5000 },
 };
 
 describe("player keys", () => {
@@ -121,6 +122,7 @@ describe("checking a save", () => {
       gold: 0,
       owned: [],
       songs: {},
+      review: { day: "", stars: [], weak: [], boostUntil: 0 },
     });
   });
 
